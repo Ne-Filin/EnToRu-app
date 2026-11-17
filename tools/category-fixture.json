@@ -1,0 +1,19 @@
+{
+  "events": [
+    {
+      "schemaVersion": 1,
+      "opId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "parent": "base",
+      "lists": [
+        {"id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "name": "Мебель", "words": ["chair", "table"]},
+        {"id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "name": "Быт", "words": ["chair"]}
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "opId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      "parent": "base",
+      "lists": []
+    }
+  ]
+}

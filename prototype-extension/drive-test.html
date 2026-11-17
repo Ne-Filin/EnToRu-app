@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EnToRu — проверка Google Диска</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="drive-test.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Проверка Google Диска</h1>
+    <p>Тест создаёт в скрытой папке приложения отдельный файл с записью <strong>book — книга</strong>. Ваш существующий список слов не изменяется.</p>
+    <p>При первом нажатии Google попросит доступ к данным этого приложения на вашем Диске.</p>
+    <button id="write" type="button">Создать тестовую запись</button>
+    <button id="read" type="button">Прочитать запись</button>
+    <p id="status" role="status">Проверка доступна после настройки Google OAuth.</p>
+    <pre id="result" hidden></pre>
+  </main>
+</body>
+</html>

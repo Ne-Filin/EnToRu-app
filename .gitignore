@@ -1,0 +1,18 @@
+eng-rus-source.tei
+.gradle-user-home/
+.test-out/
+prototype-android/.gradle/
+prototype-android/.local-signing/
+prototype-android/.tooling/
+prototype-android/gradle-*-bin.zip
+prototype-android/local.properties
+prototype-android/**/build/
+
+# Local credentials and signing materials
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem

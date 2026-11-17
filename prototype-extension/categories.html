@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EnToRu — списки</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="word-revisions.js" defer></script>
+  <script src="categories-core.js" defer></script>
+  <script src="categories-page.js" defer></script>
+</head>
+<body>
+<main>
+  <h1>Списки слов</h1>
+  <p>Один и тот же перевод может входить в несколько списков. Изменения списков сохраняются на Google Диске.</p>
+  <button id="load-lists" type="button">Обновить списки</button>
+  <p id="list-status" role="status"></p>
+  <label for="list-name">Название списка</label>
+  <div class="row"><input id="list-name" maxlength="60" placeholder="Например, Мебель"><button id="create-list" type="button">Создать</button></div>
+  <label for="list-select">Список</label>
+  <select id="list-select"></select>
+  <div class="row"><button id="rename-list" type="button">Переименовать</button><button id="delete-list" type="button">Удалить</button></div>
+  <p id="selected-list-hint"></p>
+  <div id="list-members"></div>
+  <button id="save-list-members" type="button">Сохранить состав</button>
+  <label for="merge-target">Добавить слова этого списка в другой</label>
+  <select id="merge-target"></select>
+  <button id="merge-lists" type="button">Объединить с другим списком</button>
+  <p>При объединении исходный список сохраняется.</p>
+  <button id="resolve-lists" type="button" hidden>Разрешить конфликт списков</button>
+</main>
+<dialog id="delete-category-dialog"><form id="delete-category-form">
+  <h2>Удалить список?</h2>
+  <p id="delete-category-description"></p>
+  <label><input id="delete-exclusive" type="checkbox"> Также удалить слова, которые входят только в этот список</label>
+  <p>Общие с другими списками слова сохранятся. Операция может потребовать несколько запросов к Диску.</p>
+  <p id="delete-category-error" role="status"></p>
+  <button type="submit">Удалить</button><button id="cancel-delete-category" type="button">Отмена</button>
+</form></dialog>
+<dialog id="category-conflict-dialog"><form id="category-conflict-form">
+  <h2>Конфликт списков</h2>
+  <p>Списки были изменены на нескольких устройствах. Выберите набор списков, который оставить; остальные останутся в истории.</p>
+  <select id="category-conflict-choice"></select>
+  <pre id="category-conflict-details"></pre>
+  <p id="category-conflict-error" role="status"></p>
+  <button type="submit">Сохранить вариант</button><button id="cancel-category-conflict" type="button">Отмена</button>
+</form></dialog>
+</body>
+</html>

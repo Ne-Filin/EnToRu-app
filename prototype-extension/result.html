@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EnToRu — прототип</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="popup-mode.js" defer></script>
+  <script src="word-revisions.js" defer></script>
+  <script src="result.js" defer></script>
+  <script src="chrome-translator.js" defer></script>
+  <script src="sync.js" defer></script>
+  <script src="backup.js" defer></script>
+</head>
+<body class="popup">
+  <main>
+    <header class="topbar"><div class="brand-mark" aria-hidden="true">E<span>↗</span></div><div><h1>EnToRu</h1><p>Слова, которые остаются с вами</p></div><span class="language-badge">EN → RU</span><button id="close-popup" class="close-popup" type="button" aria-label="Закрыть окно перевода" hidden>×</button></header>
+    <div class="section-heading"><div><span class="eyebrow">ПЕРЕВОД</span><h2>Найдите слово</h2></div></div>
+    <form id="search-form">
+      <label class="sr-only" for="word">Английское слово</label>
+      <div class="row search-row"><input id="word" type="text" maxlength="100" autocomplete="off" placeholder="Введите английское слово" required><button>Найти</button></div>
+    </form>
+    <p id="status" class="status" role="status"></p>
+    <section id="result" class="translation-card" hidden>
+      <div id="forms-group" hidden>
+        <label for="forms">Форма для поиска в словаре</label>
+        <select id="forms"></select>
+        <p class="hint">Проверьте, подходит ли форма по смыслу.</p>
+      </div>
+      <label for="translation">Выберите или исправьте перевод</label>
+      <select id="translations" aria-label="Варианты перевода"></select>
+      <input id="translation" type="text" maxlength="200" placeholder="Введите перевод">
+      <div class="translator-box"><div class="translator-heading"><span>✦</span> Переводчик Chrome</div>
+      <p class="hint">При первом запуске Chrome загрузит языковую модель.</p>
+      <button class="text-button" id="chrome-translate" type="button">Загрузить и запустить переводчик Chrome</button>
+      <p id="chrome-translation-status" class="status" role="status"></p>
+      <a id="chrome-translate-open" class="text-button" target="_blank" rel="noopener" hidden>Открыть переводчик в отдельной вкладке ↗</a>
+      <button class="text-button" id="use-chrome-translation" type="button" hidden>Использовать этот перевод</button></div>
+      <button class="save-button" id="save" type="button">＋ Добавить в словарь</button>
+    </section>
+    <section class="library">
+      <div class="library-heading"><div><span class="eyebrow">МОЯ КОЛЛЕКЦИЯ</span><h2>Сохранённые слова</h2></div><a class="list-link" href="categories.html" target="_blank">Списки ↗</a></div>
+      <p class="hint">Ваши слова для запоминания</p>
+      <ul id="saved"></ul>
+      <button class="sync-button" id="sync" type="button">↻ Синхронизировать</button>
+      <p id="sync-status" class="status" role="status"></p>
+      <details class="more"><summary>Дополнительно</summary>
+      <button id="resolve-conflicts" type="button">Проверить конфликты слов</button>
+      <button id="backup-export" type="button">Скачать резервную копию</button>
+      <button id="backup-choose" type="button">Добавить слова из копии</button>
+      <input id="backup-file" type="file" accept=".json,application/json" hidden>
+      <p id="backup-status" role="status"></p>
+      <a href="drive-test.html" target="_blank">Проверка Google Диска</a>
+      </details>
+    </section>
+    <footer>Словарь: FreeDict + WikDict, Wiktionary / DBnary · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank">CC BY-SA 3.0</a></footer>
+  </main>
+  <dialog id="word-dialog">
+    <form id="word-dialog-form">
+      <h2 id="word-dialog-title"></h2>
+      <p id="word-dialog-message"></p>
+      <label id="word-dialog-label" for="word-dialog-translation">Перевод</label>
+      <input id="word-dialog-translation" maxlength="200" type="text">
+      <p id="word-dialog-error" role="status"></p>
+      <button id="word-dialog-save" type="submit">Сохранить</button>
+      <button id="word-dialog-cancel" type="button">Отмена</button>
+    </form>
+  </dialog>
+  <dialog id="conflict-dialog">
+    <form id="conflict-form">
+      <h2 id="conflict-title"></h2>
+      <p id="conflict-description"></p>
+      <label for="conflict-choice">Вариант</label>
+      <select id="conflict-choice"></select>
+      <p id="conflict-error" role="status"></p>
+      <button id="conflict-save" type="submit">Сохранить выбранный вариант</button>
+      <button id="conflict-cancel" type="button">Отмена</button>
+    </form>
+  </dialog>
+</body>
+</html>

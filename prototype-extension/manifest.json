@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "EnToRu — прототип словаря",
+  "version": "0.2.0",
+  "description": "Локальный поиск английских слов: прототип EnToRu.",
+  "permissions": ["contextMenus", "storage", "identity"],
+  "host_permissions": ["https://www.googleapis.com/*"],
+  "oauth2": {
+    "client_id": "481544892956-eio7mkj0kidjdm2lkb6pigth4d7rehcj.apps.googleusercontent.com",
+    "scopes": ["https://www.googleapis.com/auth/drive.appdata"]
+  },
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{ "matches": ["http://*/*", "https://*/*"], "js": ["selection-popup.js"], "all_frames": true }],
+  "web_accessible_resources": [{ "resources": ["result.html"], "matches": ["http://*/*", "https://*/*"] }],
+  "action": { "default_title": "Открыть EnToRu", "default_popup": "result.html" }
+}

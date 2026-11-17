@@ -1,0 +1,10 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const context = {};
+vm.runInNewContext(fs.readFileSync('prototype-extension/word-revisions.js', 'utf8') + '\n' + fs.readFileSync('prototype-extension/categories-core.js', 'utf8') + '\nthis.analyze = analyzeCategories;', context);
+const events = JSON.parse(fs.readFileSync('.test-out/categories-from-android.json', 'utf8'));
+const state = context.analyze(events);
+assert.equal(state.conflict, false);
+assert.equal(state.lists.find(list => list.name === 'Мебель').words.join(','), 'chair,table');
+console.log('Android-created category history read successfully by Chrome.');

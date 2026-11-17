@@ -1,0 +1,16 @@
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const context = {};
+vm.runInNewContext(fs.readFileSync('prototype-extension/word-revisions.js', 'utf8') + '\n' + fs.readFileSync('prototype-extension/categories-core.js', 'utf8') + '\nthis.api = { validateCategories, analyzeCategories, exclusiveCategoryWords };', context);
+const a = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const b = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const c = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const d = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const lists = [{ id: a, name: 'Мебель', words: ['chair', 'table'] }, { id: b, name: 'Быт', words: ['chair'] }];
+assert.deepEqual([...context.api.exclusiveCategoryWords(lists, a)], ['table']);
+assert.equal(context.api.analyzeCategories([{ schemaVersion: 1, opId: c, parent: 'base', lists }]).lists.length, 2);
+const fork = JSON.parse(fs.readFileSync('tools/category-fixture.json', 'utf8')).events;
+assert.equal(context.api.analyzeCategories(fork).candidates.length, 2);
+assert.throws(() => context.api.validateCategories([{ id: a, name: 'Мебель', words: ['chair', 'chair'] }]), /категор/);
+console.log('Category snapshots, exclusive words and concurrent conflicts verified.');
