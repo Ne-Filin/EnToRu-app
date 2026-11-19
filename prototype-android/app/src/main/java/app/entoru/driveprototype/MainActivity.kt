@@ -5,6 +5,10 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.widget.Button
 import android.widget.ArrayAdapter
 import android.widget.AdapterView
@@ -13,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.FrameLayout
 import android.view.View
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
@@ -29,7 +34,7 @@ import java.util.UUID
 import java.util.Locale
 import java.util.concurrent.Executors
 
-class MainActivity : Activity() {
+open class MainActivity : Activity() {
     private val scope = "https://www.googleapis.com/auth/drive.appdata"
     private val wordPrefix = "entoru-word-v1-"
     private val revisionPrefix = "entoru-rev-v1-"
@@ -59,6 +64,30 @@ class MainActivity : Activity() {
     private var pendingCategoryResolution: CategoryResolution? = null
     private var cachedDictionary: JSONObject? = null
     private var busy = false
+    private var wordScreen: WordListScreen? = null
+    private var addDialog: AlertDialog? = null
+    private var addWordInput: EditText? = null
+    private var addTranslationInput: EditText? = null
+    private var savedAddWord = ""
+    private var savedAddTranslation = ""
+    private var wordsLoadError = false
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density + .5f).toInt()
+    private fun rounded(fill: Int, outline: Int? = null, radius: Int = 12) = GradientDrawable().apply {
+        setColor(fill); cornerRadius = dp(radius).toFloat(); if (outline != null) setStroke(dp(1), outline)
+    }
+    private fun configureWordDialog(dialog: AlertDialog) {
+        // AlertDialog applies its own window layout during creation. Initialize it
+        // first so our final dimensions are in place before the window is shown.
+        dialog.create()
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(.32f)
+            setGravity(Gravity.CENTER)
+            setLayout(minOf(dp(440), resources.displayMetrics.widthPixels - dp(32)), android.view.WindowManager.LayoutParams.WRAP_CONTENT)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -112,7 +141,8 @@ class MainActivity : Activity() {
         container.addView(wordList)
         wordRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
         container.addView(wordRows)
-        container.addView(TextView(this).apply { text = "Повторение"; textSize = 22f })
+        val reviewHeading = TextView(this).apply { text = "Повторение"; textSize = 22f }
+        container.addView(reviewHeading)
         container.addView(TextView(this).apply { text = "Если помните слово, интервал постепенно растёт; если нет — повторите через 10 минут. После занятия обновите словарь, чтобы сохранить прогресс на Диске." })
         card = TextView(this).apply { textSize = 20f; setPadding(0, 20, 0, 16) }
         container.addView(card)
@@ -123,10 +153,44 @@ class MainActivity : Activity() {
         container.addView(remembered)
         container.addView(repeat)
         container.addView(Button(this).apply { text = "Проверить карточки"; setOnClickListener { nextCard() } })
-        setContentView(ScrollView(this).apply { addView(container) })
-        words = try { JSONArray(prefs.getString("words", "[]")) } catch (_: Exception) { JSONArray() }
+        val scroll = ScrollView(this).apply { addView(container) }
+        setContentView(scroll)
+        words = try { JSONArray(prefs.getString("words", "[]")) } catch (_: Exception) { wordsLoadError = true; JSONArray() }
         renderWords()
         nextCard()
+        savedAddWord = savedInstanceState?.getString("draftWord", "") ?: ""
+        savedAddTranslation = savedInstanceState?.getString("draftTranslation", "") ?: ""
+        if (intent.getBooleanExtra("openWordsScreen", false)) {
+            @Suppress("DEPRECATION")
+            run { window.statusBarColor = Color.WHITE; window.navigationBarColor = Color.WHITE; window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR }
+            val id = prefs.getString("activeCategory", null)
+            val name = if (id == null) "Все слова" else cachedCategories()?.find { it.id == id }?.name ?: "Список недоступен"
+            wordScreen = WordListScreen(this, name, savedInstanceState?.getString("wordSearch", "") ?: "", { showAddWordDialog() }, { showWordDialog(it, false) }, { showWordDialog(it, true) }, if (id == null) null else { { showActiveCategoryActions() } })
+            setContentView(wordScreen!!.view)
+            renderWords()
+        }
+        if (this is AddWordActivity) {
+            @Suppress("DEPRECATION")
+            run { window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT; window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR }
+            setContentView(FrameLayout(this).apply { setBackgroundColor(Color.TRANSPARENT) })
+            showAddWordDialog()
+        } else if (savedInstanceState?.getBoolean("addDialogShowing") == true) showAddWordDialog()
+        if (intent.getBooleanExtra("openReview", false)) scroll.post { scroll.smoothScrollTo(0, reviewHeading.top) }
+        if (savedInstanceState == null && intent.getBooleanExtra("startSync", false)) authorize()
+        if (savedInstanceState == null && intent.getBooleanExtra("openCategoryActions", false)) {
+            val lists = cachedCategories()
+            val selected = lists?.find { it.id == prefs.getString("activeCategory", null) }
+            if (lists != null && selected != null) showCategoryActions(selected, lists)
+        }
+        if (this !is AddWordActivity && savedInstanceState == null && intent.getBooleanExtra("openAddWord", false)) showAddWordDialog()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        wordScreen?.let { outState.putString("wordSearch", it.query) }
+        outState.putBoolean("addDialogShowing", addDialog?.isShowing == true)
+        outState.putString("draftWord", addWordInput?.text?.toString() ?: "")
+        outState.putString("draftTranslation", addTranslationInput?.text?.toString() ?: "")
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
@@ -136,34 +200,28 @@ class MainActivity : Activity() {
 
     private fun cachedCategories(): List<CategoryList>? = try { CategoryCodec.decode(JSONArray(prefs.getString("categoriesLists", "[]") ?: "[]")) } catch (_: Exception) { null }
 
-    private fun submitCategories(lists: List<CategoryList>, deleteId: String? = null, deleteExclusive: Boolean = false) {
+    private fun showActiveCategoryActions() {
+        val lists = cachedCategories()
+        val category = lists?.find { it.id == prefs.getString("activeCategory", null) }
+        if (lists == null || category == null) android.widget.Toast.makeText(this, "Не удалось открыть настройки списка.", android.widget.Toast.LENGTH_LONG).show()
+        else showCategoryActions(category, lists)
+    }
+
+    private fun submitCategories(lists: List<CategoryList>, deleteId: String? = null, deleteWords: Boolean = false) {
         if (busy) { status.text = "Дождитесь окончания синхронизации."; return }
         try {
-            val previous = prefs.getString("pendingCategories", null)?.let { JSONObject(it) }
-            val head = previous?.optString("head") ?: prefs.getString("categoriesHead", null)
-            if (head.isNullOrBlank()) throw IllegalStateException("Сначала один раз синхронизируйте слова и списки.")
-            val pending = JSONObject(prefs.getString("pendingWords", "{}") ?: "{}")
-            val changes = JSONObject(prefs.getString("pendingWordChanges", "{}") ?: "{}")
-            val heads = JSONObject(prefs.getString("heads", "{}") ?: "{}")
-            val exclusive = if (deleteExclusive && deleteId != null) CategoryCodec.exclusive(cachedCategories() ?: throw IllegalStateException("Не удалось прочитать списки."), deleteId).toSet() else emptySet()
-            val next = JSONArray()
-            for (i in 0 until words.length()) {
-                val entry = words.getJSONObject(i)
-                val word = entry.getString("word")
-                if (word !in exclusive) { next.put(entry); continue }
-                if (pending.has(word)) pending.remove(word) else {
-                    val parent = changes.optJSONObject(word)?.optString("parent") ?: heads.optJSONObject(word)?.optString("head")
-                    if (parent.isNullOrBlank()) throw IllegalStateException("Не найдена история слова «$word»; данные сохранены.")
-                    changes.put(word, JSONObject().put("opId", UUID.randomUUID().toString()).put("parent", parent).put("translation", JSONObject.NULL).put("changedAt", System.currentTimeMillis()))
-                }
-            }
-            val queued = JSONObject().put("head", head).put("lists", CategoryCodec.encode(lists))
-            if (!prefs.edit().putString("pendingCategories", queued.toString()).putString("categoriesLists", CategoryCodec.encode(lists).toString()).putString("pendingCategoryMembers", "{}").putString("pendingWords", pending.toString()).putString("pendingWordChanges", changes.toString()).putString("words", next.toString()).commit()) throw IllegalStateException("Не удалось сохранить список на телефоне.")
-            words = next
-            if (deleteId != null && prefs.getString("activeCategory", null) == deleteId) prefs.edit().remove("activeCategory").apply()
+            val current = cachedCategories() ?: throw IllegalStateException("Не удалось прочитать списки.")
+            val removedWords = if (deleteWords && deleteId != null) {
+                (current.find { it.id == deleteId } ?: throw IllegalStateException("Список не найден.")).words.toSet()
+            } else emptySet()
+            val wasActive = deleteId != null && prefs.getString("activeCategory", null) == deleteId
+            LocalCategoryStore.save(prefs, current, lists, removedWords)
+            words = JSONArray(prefs.getString("words", "[]") ?: "[]")
+            if (wasActive && wordScreen != null) { finish(); return }
             renderWords(); nextCard()
             status.text = "Изменение сохранено на телефоне. Нажмите синхронизацию, чтобы отправить его на Диск."
-        } catch (error: Exception) { status.text = error.message ?: "Не удалось сохранить список." }
+            if (wordScreen != null) android.widget.Toast.makeText(this, "Список обновлён", android.widget.Toast.LENGTH_SHORT).show()
+        } catch (error: Exception) { status.text = error.message ?: "Не удалось сохранить список."; if (wordScreen != null) android.widget.Toast.makeText(this, status.text, android.widget.Toast.LENGTH_LONG).show() }
     }
 
     private fun showCategories() {
@@ -196,55 +254,14 @@ class MainActivity : Activity() {
     }
 
     private fun showCategoryActions(category: CategoryList, lists: List<CategoryList>) {
-        val actions = arrayOf("Открыть и повторять", "Переименовать", "Изменить состав", "Объединить с другим списком", "Удалить список")
-        AlertDialog.Builder(this).setTitle(category.name).setItems(actions) { _, index ->
-            when (index) {
-                0 -> { prefs.edit().putString("activeCategory", category.id).apply(); renderWords(); nextCard() }
-                1 -> editCategoryName(category, lists)
-                2 -> editCategoryMembers(category, lists)
-                3 -> mergeCategory(category, lists)
-                4 -> deleteCategory(category, lists)
-            }
-        }.setNegativeButton("Отмена", null).show()
-    }
-
-    private fun editCategoryMembers(category: CategoryList, lists: List<CategoryList>) {
+        if (wordsLoadError) { android.widget.Toast.makeText(this, "Не удалось прочитать слова. Сначала синхронизируйте данные.", android.widget.Toast.LENGTH_LONG).show(); return }
         val entries = (0 until words.length()).map { words.getJSONObject(it) }
-        val labels = entries.map { "${it.getString("word")} — ${it.getString("translation")}" }.toTypedArray()
-        val checked = BooleanArray(entries.size) { category.words.contains(entries[it].getString("word")) }
-        AlertDialog.Builder(this).setTitle("Состав: ${category.name}")
-            .setMultiChoiceItems(labels, checked) { _, index, value -> checked[index] = value }
-            .setNegativeButton("Отмена", null).setPositiveButton("Сохранить") { _, _ ->
-                val local = entries.map { it.getString("word") }.toSet()
-                val unseen = category.words.filter { it !in local }
-                val chosen = entries.indices.filter { checked[it] }.map { entries[it].getString("word") }
-                submitCategories(lists.map { if (it.id == category.id) it.copy(words = (unseen + chosen).distinct()) else it })
-            }.show()
-    }
-
-    private fun mergeCategory(category: CategoryList, lists: List<CategoryList>) {
-        val targets = lists.filter { it.id != category.id }
-        if (targets.isEmpty()) { status.text = "Создайте второй список для объединения."; return }
-        AlertDialog.Builder(this).setTitle("Куда добавить слова из «${category.name}»?")
-            .setItems(targets.map { it.name }.toTypedArray()) { _, index ->
-                val target = targets[index]
-                AlertDialog.Builder(this).setTitle("Объединить списки?")
-                    .setMessage("Слова будут добавлены в «${target.name}». Исходный список останется.")
-                    .setNegativeButton("Отмена", null).setPositiveButton("Объединить") { _, _ ->
-                        submitCategories(lists.map { if (it.id == target.id) it.copy(words = (it.words + category.words).distinct()) else it })
-                    }.show()
-            }.setNegativeButton("Отмена", null).show()
-    }
-
-    private fun deleteCategory(category: CategoryList, lists: List<CategoryList>) {
-        val exclusive = CategoryCodec.exclusive(lists, category.id)
-        val options = arrayOf("Удалить только список, сохранить все слова", "Удалить список и слова только из него (${exclusive.size})")
-        AlertDialog.Builder(this).setTitle("Удалить «${category.name}»?").setItems(options) { _, index ->
-            val removeWords = index == 1
-            AlertDialog.Builder(this).setTitle("Подтвердить удаление")
-                .setMessage(if (removeWords) "Будут удалены список и слова, не входящие в другие списки (${exclusive.size}): ${exclusive.joinToString().ifEmpty { "нет" }}. Общие слова сохранятся." else "Удалится только список; слова останутся в общем словаре.")
-                .setNegativeButton("Отмена", null).setPositiveButton("Удалить") { _, _ -> submitCategories(lists.filter { it.id != category.id }, category.id, removeWords) }.show()
-        }.setNegativeButton("Отмена", null).show()
+        CategoryDialogs(this, category, lists, entries, ::configureWordDialog,
+            onRename = { name -> submitCategories(lists.map { if (it.id == category.id) it.copy(name = name) else it }) },
+            onMembers = { selected -> submitCategories(lists.map { if (it.id == category.id) it.copy(words = selected) else it }) },
+            onTransfer = { target -> submitCategories(lists.map { if (it.id == target.id) it.copy(words = (it.words + category.words).distinct()) else it }) },
+            onDelete = { removeWords -> submitCategories(lists.filter { it.id != category.id }, category.id, removeWords) }
+        ).showMenu()
     }
 
     private fun showCategoryConflict(conflict: CategoryConflict) {
@@ -277,16 +294,50 @@ class MainActivity : Activity() {
     }
 
     private fun showAddWordDialog() {
+        if (wordsLoadError) {
+            android.widget.Toast.makeText(this, "Не удалось прочитать слова. Сначала синхронизируйте данные.", android.widget.Toast.LENGTH_LONG).show()
+            if (this is AddWordActivity) finish()
+            return
+        }
         if (busy) { status.text = "Дождитесь окончания синхронизации."; return }
-        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(36, 10, 36, 0) }
-        val word = EditText(this).apply { hint = "Английское слово"; isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(100)) }
-        val lookup = Button(this).apply { text = "Найти перевод в словаре" }
-        val explanation = TextView(this).apply { text = "Выберите перевод или введите его самостоятельно." }
+        val ink = Color.rgb(20, 29, 46); val muted = Color.rgb(105, 116, 134); val teal = Color.rgb(79, 115, 115); val border = Color.rgb(223, 226, 232)
+        fun caption(value: String, size: Float, color: Int = ink) = TextView(this).apply { text = value; textSize = size; setTextColor(color) }
+        fun formButton(value: String, fill: Int, color: Int, outline: Int? = null) = caption(value, 15f, color).apply {
+            gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); background = rounded(fill, outline); minHeight = dp(48); setPadding(dp(12), dp(6), dp(12), dp(6)); isClickable = true; isFocusable = true
+        }
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)) }
+        val category = cachedCategories()?.find { it.id == prefs.getString("activeCategory", null) }
+        form.addView(caption("Добавить слово", 25f).apply { typeface = Typeface.create("serif", Typeface.NORMAL) })
+        form.addView(caption("Список: ${category?.name ?: "Все слова"}", 13f, muted).apply { setPadding(0, dp(4), 0, dp(14)) })
+        form.addView(caption("Слово на английском", 14f, ink))
+        val word = EditText(this).apply { hint = "Например, book"; textSize = 16f; setTextColor(ink); setHintTextColor(muted); isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(100)); background = rounded(Color.WHITE, border); setPadding(dp(12), dp(8), dp(12), dp(8)); setText(savedAddWord) }
+        addWordInput = word
+        form.addView(word, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(6) })
+        val lookup = formButton("Найти перевод", Color.rgb(242, 243, 245), teal)
+        form.addView(lookup, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
+        val explanation = caption("Выберите перевод или введите его самостоятельно.", 13f, muted).apply { setPadding(0, dp(10), 0, dp(8)) }
+        form.addView(explanation)
         val alternatives = Spinner(this).apply { visibility = View.GONE }
-        val translation = EditText(this).apply { hint = "Перевод"; isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(200)) }
-        form.addView(word); form.addView(lookup); form.addView(explanation); form.addView(alternatives); form.addView(translation)
-        val dialog = AlertDialog.Builder(this).setTitle("Добавить слово")
-            .setView(form).setNegativeButton("Отмена", null).setPositiveButton("Добавить", null).create()
+        form.addView(alternatives, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        form.addView(caption("Перевод", 14f))
+        val translation = EditText(this).apply { hint = "Например, книга"; textSize = 16f; setTextColor(ink); setHintTextColor(muted); isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(200)); background = rounded(Color.WHITE, border); setPadding(dp(12), dp(8), dp(12), dp(8)); setText(savedAddTranslation) }
+        addTranslationInput = translation
+        form.addView(translation, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(6) })
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val cancel = formButton("Отмена", Color.WHITE, ink, border)
+        val add = formButton("Добавить", teal, Color.WHITE)
+        actions.addView(cancel, LinearLayout.LayoutParams(0, dp(50), 1f))
+        actions.addView(add, LinearLayout.LayoutParams(0, dp(50), 1f).apply { leftMargin = dp(10) })
+        form.addView(actions, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(20) })
+        val dialog = AlertDialog.Builder(this).setView(ScrollView(this).apply { isFillViewport = false; addView(form) }).create()
+        form.background = rounded(Color.WHITE, radius = 18)
+        configureWordDialog(dialog)
+        addDialog = dialog
+        cancel.setOnClickListener { dialog.dismiss() }
+        dialog.setOnDismissListener {
+            addDialog = null; addWordInput = null; addTranslationInput = null; savedAddWord = ""; savedAddTranslation = ""
+            if (this is AddWordActivity && !isChangingConfigurations) finish()
+        }
         var latestWord = ""
         var suggestions = emptyList<DictionarySuggestion>()
         word.addTextChangedListener(object : android.text.TextWatcher {
@@ -326,7 +377,7 @@ class MainActivity : Activity() {
             }
         }
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            add.setOnClickListener {
                 if (busy) { explanation.text = "Дождитесь окончания синхронизации."; return@setOnClickListener }
                 val value = word.text.toString().trim().lowercase(Locale.ROOT)
                 val translated = translation.text.toString().trim()
@@ -360,6 +411,7 @@ class MainActivity : Activity() {
                 words = next
                 status.text = "Слово сохранено на телефоне. Синхронизируйте его с Диском."
                 renderWords(); nextCard(); dialog.dismiss()
+                android.widget.Toast.makeText(this, "Слово добавлено", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
         dialog.show()
@@ -786,6 +838,14 @@ class MainActivity : Activity() {
         val category = cachedCategories()?.find { it.id == prefs.getString("activeCategory", null) }
         activeCategoryLabel.text = if (category == null) "Текущий список: все слова" else "Текущий список: ${category.name}"
         val allowed = category?.words?.toSet()
+        if (intent.getBooleanExtra("openWordsScreen", false) || this is AddWordActivity) {
+            val selectedId = prefs.getString("activeCategory", null)
+            val invalidList = selectedId != null && category == null
+            wordScreen?.updateTitle(if (selectedId == null) "Все слова" else category?.name ?: "Список недоступен")
+            val visible = if (invalidList) emptyList() else (0 until words.length()).map { words.getJSONObject(it) }.filter { allowed == null || it.getString("word") in allowed }
+            wordScreen?.update(visible, when { wordsLoadError -> "Не удалось прочитать слова. Вернитесь и синхронизируйте данные."; invalidList -> "Список недоступен. Вернитесь к спискам и синхронизируйте данные."; else -> null })
+            return
+        }
         var count = 0
         for (i in 0 until words.length()) {
             val item = words.getJSONObject(i)
@@ -805,19 +865,40 @@ class MainActivity : Activity() {
     private fun showWordDialog(item: JSONObject, deleting: Boolean) {
         if (busy) return
         val word = item.getString("word")
+        if (deleting) { showDeleteWordOptions(word); return }
         val oldTranslation = item.getString("translation")
-        val field = EditText(this).apply { setText(oldTranslation); filters = arrayOf(android.text.InputFilter.LengthFilter(200)) }
-        val builder = AlertDialog.Builder(this)
-            .setTitle(if (deleting) "Удалить «$word»?" else "Изменить «$word»")
-            .setMessage("Изменение сохранится на телефоне и отправится на Google Диск при синхронизации.")
-            .setNegativeButton("Отмена", null)
-        if (!deleting) builder.setView(field)
-        builder.setPositiveButton(if (deleting) "Удалить" else "Сохранить") { _, _ ->
+        val ink = Color.rgb(20, 29, 46); val muted = Color.rgb(105, 116, 134); val teal = Color.rgb(79, 115, 115); val border = Color.rgb(223, 226, 232); val red = Color.rgb(188, 74, 64)
+        fun label(value: String, size: Float, color: Int = ink) = TextView(this).apply { text = value; textSize = size; setTextColor(color) }
+        fun action(value: String, fill: Int, color: Int, outline: Int? = null) = label(value, 15f, color).apply {
+            gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); background = rounded(fill, outline); minHeight = dp(48); setPadding(dp(12), dp(6), dp(12), dp(6)); isClickable = true; isFocusable = true
+        }
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)); background = rounded(Color.WHITE, radius = 18) }
+        form.addView(label(if (deleting) "Удалить слово?" else "Изменить слово", 25f).apply { typeface = Typeface.create("serif", Typeface.NORMAL) })
+        form.addView(label(word, 19f, teal).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); setPadding(0, dp(10), 0, dp(12)) })
+        val field = EditText(this).apply { setText(oldTranslation); textSize = 16f; setTextColor(ink); isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(200)); background = rounded(Color.WHITE, border); setPadding(dp(12), dp(8), dp(12), dp(8)); setSelection(text.length) }
+        if (deleting) {
+            form.addView(label("Слово исчезнет из общего словаря и всех списков.", 15f, ink))
+        } else {
+            form.addView(label("Перевод", 14f))
+            form.addView(field, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(6) })
+        }
+        form.addView(label("Изменение сохранится на телефоне и отправится на Google Диск при синхронизации.", 13f, muted).apply { setPadding(0, dp(14), 0, 0) })
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val cancel = action("Отмена", Color.WHITE, ink, border)
+        val confirm = action(if (deleting) "Удалить" else "Сохранить", if (deleting) red else teal, Color.WHITE)
+        actions.addView(cancel, LinearLayout.LayoutParams(0, dp(50), 1f))
+        actions.addView(confirm, LinearLayout.LayoutParams(0, dp(50), 1f).apply { leftMargin = dp(10) })
+        form.addView(actions, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(20) })
+        val dialog = AlertDialog.Builder(this).setView(ScrollView(this).apply { isFillViewport = false; addView(form) }).create()
+        configureWordDialog(dialog)
+        cancel.setOnClickListener { dialog.dismiss() }
+        dialog.setOnShowListener {
+            confirm.setOnClickListener {
             val translation = if (deleting) null else field.text.toString().trim()
             if (!deleting && translation.isNullOrBlank()) {
-                status.text = "Введите перевод."
+                field.error = "Введите перевод."
             } else if (!deleting && translation == oldTranslation) {
-                status.text = "Перевод не изменился."
+                dialog.dismiss()
             } else {
                 try {
                     val pending = JSONObject(prefs.getString("pendingWords", "{}") ?: "{}")
@@ -840,9 +921,36 @@ class MainActivity : Activity() {
                     words = next
                     status.text = "Сохранено на телефоне. Для отправки на другие устройства нажмите синхронизацию."
                     renderWords(); nextCard()
-                } catch (error: Exception) { status.text = error.message ?: "Не удалось сохранить изменение." }
+                    dialog.dismiss()
+                    if (wordScreen != null) android.widget.Toast.makeText(this, if (deleting) "Слово удалено" else "Перевод сохранён", android.widget.Toast.LENGTH_SHORT).show()
+                } catch (error: Exception) {
+                    status.text = error.message ?: "Не удалось сохранить изменение."
+                    if (wordScreen != null) android.widget.Toast.makeText(this, status.text, android.widget.Toast.LENGTH_LONG).show()
+                }
             }
-        }.show()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showDeleteWordOptions(word: String) {
+        val lists = cachedCategories() ?: run { android.widget.Toast.makeText(this, "Не удалось прочитать списки.", android.widget.Toast.LENGTH_LONG).show(); return }
+        val activeId = prefs.getString("activeCategory", null)
+        val active = lists.find { it.id == activeId }
+        if (activeId != null && active == null) { android.widget.Toast.makeText(this, "Список больше не найден.", android.widget.Toast.LENGTH_LONG).show(); return }
+        fun delete(everywhere: Boolean): Boolean = try {
+            if (!everywhere && (active == null || word !in active.words)) throw IllegalStateException("Слово уже отсутствует в списке.")
+            val requested = if (everywhere) lists else lists.map { if (it.id == active!!.id) it.copy(words = it.words.filterNot { value -> value == word }) else it }
+            LocalCategoryStore.save(prefs, lists, requested, if (everywhere) setOf(word) else emptySet())
+            words = JSONArray(prefs.getString("words", "[]") ?: "[]")
+            renderWords(); nextCard()
+            android.widget.Toast.makeText(this, if (everywhere) "Слово удалено из словаря" else "Слово убрано из списка", android.widget.Toast.LENGTH_SHORT).show()
+            true
+        } catch (error: Exception) {
+            android.widget.Toast.makeText(this, error.message ?: "Не удалось удалить слово.", android.widget.Toast.LENGTH_LONG).show()
+            false
+        }
+        WordDeleteDialog(this, word, active?.name, ::configureWordDialog, { delete(false) }, { delete(true) }).show()
     }
 
     private fun uploadRevision(token: String, word: String, parent: String, translation: String?): String {

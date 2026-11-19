@@ -5,7 +5,9 @@
         android:label="EnToRu"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".StudyActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity android:name=".AddWordActivity" android:exported="false" android:theme="@style/EnToRu.Transparent" android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
+        <activity android:name=".MainActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ListsActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:enableOnBackInvokedCallback="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
