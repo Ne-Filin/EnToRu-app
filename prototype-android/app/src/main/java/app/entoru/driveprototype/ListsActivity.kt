@@ -49,8 +49,12 @@ class ListsActivity : Activity() {
     private val white = Color.WHITE
     private val canvas = Color.rgb(246, 247, 242)
     private val tealSurface = Color.rgb(227, 239, 232)
+    private val actionSurface = Color.rgb(214, 226, 219)
     private val selectedSurface = Color.rgb(237, 246, 240)
     private val border = Color.rgb(216, 225, 219)
+    private val listCardRadius = 22
+    private val listCardPadding = 14
+    private val listCardInnerRadius get() = (listCardRadius - listCardPadding).coerceAtLeast(0)
     private val pages = listOf("Главная", "Слова", "Упражнения", "Книги", "Чат")
     private val pageIcons = listOf(R.drawable.ic_nav_home, R.drawable.ic_nav_words, R.drawable.ic_nav_exercise, R.drawable.ic_nav_books, R.drawable.ic_nav_chat)
 
@@ -123,27 +127,27 @@ class ListsActivity : Activity() {
     }
     private fun horizontal(): LinearLayout = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private fun vertical(): LinearLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    private fun clickTarget(description: String, backgroundColor: Int, symbol: Int, symbolColor: Int, action: () -> Unit): FrameLayout {
+    private fun clickTarget(description: String, backgroundColor: Int, symbol: Int, symbolColor: Int, faceSize: Int = 36, faceRadius: Int = 12, iconSize: Int = 19, action: () -> Unit): FrameLayout {
         return FrameLayout(this).apply {
             contentDescription = description
             isClickable = true
             isFocusable = true
             setOnClickListener { action() }
-            val badge = FrameLayout(this@ListsActivity).apply { background = rounded(backgroundColor, 12) }
-            badge.addView(icon(symbol, symbolColor), FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER))
-            addView(badge, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER))
+            val badge = FrameLayout(this@ListsActivity).apply { background = rounded(backgroundColor, faceRadius) }
+            badge.addView(icon(symbol, symbolColor), FrameLayout.LayoutParams(dp(iconSize), dp(iconSize), Gravity.CENTER))
+            addView(badge, FrameLayout.LayoutParams(dp(faceSize), dp(faceSize), Gravity.CENTER))
         }
     }
-    private fun textTarget(value: String, description: String, color: Int, action: () -> Unit): FrameLayout = FrameLayout(this).apply {
+    private fun textTarget(value: String, description: String, color: Int, faceSize: Int = 36, faceRadius: Int = 12, fill: Int = canvas, action: () -> Unit): FrameLayout = FrameLayout(this).apply {
         contentDescription = description; isClickable = true; isFocusable = true; setOnClickListener { action() }
         val face = label(value, 22f, color, true).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, if (value == "⋮") 24f else 22f)
             gravity = Gravity.CENTER
             includeFontPadding = false
-            background = rounded(canvas, 12)
+            background = rounded(fill, faceRadius)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        addView(face, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER))
+        addView(face, FrameLayout.LayoutParams(dp(faceSize), dp(faceSize), Gravity.CENTER))
     }
     private fun toggleSelection(id: String) { if (!selectedIds.add(id)) selectedIds.remove(id); refreshSelection?.invoke() }
     private fun clearSelection() { selectedIds.clear(); refreshSelection?.invoke() }
@@ -283,7 +287,8 @@ class ListsActivity : Activity() {
         val categories = try { CategoryCodec.decode(JSONArray(prefs.getString("categoriesLists", "[]") ?: "[]")) } catch (_: Exception) { null }
         if (categories != null) selectedIds.retainAll(categories.map { it.id }.toSet())
         val screen = vertical()
-        val heading = vertical().apply { setPadding(dp(16), dp(12), dp(16), dp(12)) }
+        // Align the heading with the search icon inside its padded field.
+        val heading = vertical().apply { setPadding(dp(30), dp(12), dp(16), dp(12)) }
         val headingRow = horizontal()
         val cancelSelection = textTarget("×", "Отменить выбор", ink) { clearSelection() }
         headingRow.addView(cancelSelection, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -317,6 +322,7 @@ class ListsActivity : Activity() {
         heading.addView(summaryText)
         screen.addView(centeredContent(heading))
 
+        val controls = vertical().apply { setPadding(dp(16), 0, dp(16), 0) }
         val column = vertical().apply { setPadding(dp(16), 0, dp(16), dp(24)) }
         val cardArea = vertical()
         val searchFrame = FrameLayout(this).apply {
@@ -340,12 +346,13 @@ class ListsActivity : Activity() {
         }
         searchLine.addView(search, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = dp(8) })
         searchFrame.addView(searchLine, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        column.addView(searchFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)))
+        controls.addView(searchFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)))
 
         val create = outlinedAction("Создать новый список", R.drawable.ic_ui_add) {
             if (categories != null) createList(categories) else showDataError()
         }
-        column.addView(create, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        controls.addView(create, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        screen.addView(centeredContent(controls))
         column.addView(cardArea)
 
         refreshSelection = {
@@ -423,17 +430,19 @@ class ListsActivity : Activity() {
         }
         val hold = { if (id != null) { toggleSelection(id); true } else false }
         val frame = FrameLayout(this).apply {
-            background = rounded(white, 22, border)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(white, listCardRadius, border)
+            setPadding(dp(listCardPadding), dp(listCardPadding), dp(listCardPadding), dp(listCardPadding))
             isClickable = true
             setOnClickListener { click() }
             setOnLongClickListener { hold() }
         }
         val card = vertical()
-        val titleRow = horizontal()
+        val titleRow = horizontal().apply { gravity = Gravity.TOP }
+        val categoryDrawable = if (id == null) R.drawable.ic_nav_words else categoryIcon(name)
+        val displayIcon = if (progress.total == 0 && categoryDrawable == R.drawable.ic_category_folder) R.drawable.ic_category_folder_outline else categoryDrawable
         val badge = clickTarget(
             "Открыть список $name", tealSurface,
-            if (id == null) R.drawable.ic_nav_words else categoryIcon(name), teal
+            displayIcon, teal, faceSize = 48, faceRadius = listCardInnerRadius, iconSize = 21
         ) { click() }.apply { setOnLongClickListener { hold() } }
         titleRow.addView(badge, LinearLayout.LayoutParams(dp(48), dp(48)))
         val title = vertical().apply {
@@ -453,22 +462,33 @@ class ListsActivity : Activity() {
         title.addView(label(wordCount(progress.total), 13f, muted))
         titleRow.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
         if (id != null) {
-            val menu = textTarget("⋮", "Управление списком $name", ink) { if (selectedIds.isEmpty()) showSingleCategoryActions(id) else toggleSelection(id) }.apply { setOnLongClickListener { hold() } }
+            val menu = textTarget("⋮", "Управление списком $name", ink, faceSize = 48, faceRadius = listCardInnerRadius, fill = actionSurface) { if (selectedIds.isEmpty()) showSingleCategoryActions(id) else toggleSelection(id) }.apply { setOnLongClickListener { hold() } }
             titleRow.addView(menu, LinearLayout.LayoutParams(dp(48), dp(48)))
             val marker = menu.getChildAt(0) as TextView
             selectionBindings.add {
                 val selecting = selectedIds.isNotEmpty()
                 val selected = id in selectedIds
-                frame.background = rounded(if (selected) selectedSurface else white, 22, if (selected) teal else border)
+                frame.background = rounded(if (selected) selectedSurface else white, listCardRadius, if (selected) teal else border)
                 frame.isSelected = selected
                 marker.text = if (selecting) if (selected) "✓" else "○" else "⋮"
                 marker.setTextSize(TypedValue.COMPLEX_UNIT_DIP, if (selecting) 22f else 24f)
                 marker.setTextColor(if (selecting) teal else ink)
-                marker.background = rounded(if (selected) tealSurface else canvas, 12)
+                marker.background = rounded(if (selected) tealSurface else actionSurface, listCardInnerRadius)
                 menu.contentDescription = if (selecting) if (selected) "Выбран список $name" else "Выбрать список $name" else "Управление списком $name"
             }
         }
         card.addView(titleRow)
+
+        if (progress.total == 0) {
+            card.addView(label("В списке пока нет слов", 14f, muted).apply { setPadding(0, dp(14), 0, 0) })
+            val first = listAction("Добавить первое слово", R.drawable.ic_ui_add, white, teal, radius = listCardInnerRadius) {
+                if (selectedIds.isNotEmpty()) click() else { selectList(id); openAddWord() }
+            }.apply { setOnLongClickListener { hold() } }
+            card.addView(first, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+            frame.addView(card)
+            parent.addView(frame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+            return
+        }
 
         val counts = horizontal().apply { setPadding(0, dp(12), 0, dp(5)) }
         counts.addView(label("Выучено ${progress.remembered} из ${progress.total}", 13f, muted), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -479,17 +499,17 @@ class ListsActivity : Activity() {
         }
         card.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)))
 
-        val actions = horizontal()
-        val learn = listAction("Учить", R.drawable.ic_ui_learn, white, teal) {
+        val actions = horizontal().apply { gravity = Gravity.BOTTOM }
+        val learn = listAction("Учить", R.drawable.ic_ui_learn, white, teal, radius = listCardInnerRadius) {
             if (selectedIds.isNotEmpty()) click() else {
                 selectList(id)
                 startActivity(Intent(this, StudyActivity::class.java))
             }
         }.apply { setOnLongClickListener { hold() } }
-        val review = listAction("Повторить", R.drawable.ic_ui_repeat, teal, tealSurface) {
+        val review = listAction("Повторить", R.drawable.ic_ui_repeat, teal, tealSurface, radius = listCardInnerRadius) {
             if (selectedIds.isNotEmpty()) click() else showReviewExercises(id, name)
         }.apply { setOnLongClickListener { hold() } }
-        val add = clickTarget("Добавить слово в список $name", canvas, R.drawable.ic_ui_add, teal) {
+        val add = clickTarget("Добавить слово в список $name", actionSurface, R.drawable.ic_ui_add, teal, faceSize = 48, faceRadius = listCardInnerRadius, iconSize = 22) {
             if (selectedIds.isNotEmpty()) click() else {
                 selectList(id)
                 openAddWord()
@@ -534,7 +554,7 @@ class ListsActivity : Activity() {
             }
         }
     }
-    private fun listAction(text: String, resource: Int?, color: Int, fill: Int, outline: Int? = null, onClick: () -> Unit): LinearLayout =
+    private fun listAction(text: String, resource: Int?, color: Int, fill: Int, outline: Int? = null, radius: Int = 14, onClick: () -> Unit): LinearLayout =
         horizontal().apply {
             contentDescription = text
             isClickable = true
@@ -542,9 +562,9 @@ class ListsActivity : Activity() {
             gravity = Gravity.CENTER
             minimumHeight = dp(48)
             setPadding(dp(6), dp(6), dp(6), dp(6))
-            background = rounded(fill, 14, outline)
+            background = rounded(fill, radius, outline)
             setOnClickListener { onClick() }
-            val buttonIcon = resource?.takeIf { resources.configuration.fontScale < 1.15f }
+            val buttonIcon = resource?.takeIf { it == R.drawable.ic_ui_add || resources.configuration.fontScale < 1.15f }
             if (buttonIcon != null) addView(icon(buttonIcon, color), LinearLayout.LayoutParams(dp(16), dp(16)))
             addView(label(text, 14f, color, true).apply {
                 gravity = Gravity.CENTER
@@ -554,7 +574,7 @@ class ListsActivity : Activity() {
             })
         }
     private fun outlinedAction(text: String, resource: Int?, onClick: () -> Unit) =
-        listAction(text, resource, teal, white, border, onClick)
+        listAction(text, resource, teal, white, border, onClick = onClick)
     private fun showSettingsMenu() {
         val actions = arrayOf("Синхронизировать", "Открыть словарь", "Настройки")
         AlertDialog.Builder(this).setTitle("EnToRu").setItems(actions) { _, index ->
