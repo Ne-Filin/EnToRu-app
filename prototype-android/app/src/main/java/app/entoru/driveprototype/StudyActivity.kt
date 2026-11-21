@@ -1,6 +1,7 @@
 package app.entoru.driveprototype
 
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -9,15 +10,20 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
+import android.text.Editable
+import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONArray
 import java.security.MessageDigest
@@ -27,11 +33,13 @@ class StudyActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("entoru_prototype", MODE_PRIVATE) }
     private lateinit var session: StudySession
     private lateinit var content: LinearLayout
+    private lateinit var scroll: ScrollView
     private var sourceFingerprint = ""
     private var listName = "Все слова"
     private var selectedWord: Int? = null
     private var selectedChoice: Int? = null
-    private var feedback = ""
+    private var wrongPair: Int? = null
+    private var typingIncorrect = false
     private var revealed = false
     private var accepted = false
     private var typingValue = ""
@@ -43,13 +51,14 @@ class StudyActivity : Activity() {
     private var deadline = 0L
     private var resumed = false
     private var timerLabel: TextView? = null
-    private val ink = Color.rgb(20, 29, 46)
-    private val muted = Color.rgb(105, 116, 134)
-    private val teal = Color.rgb(79, 115, 115)
-    private val orange = Color.rgb(220, 121, 66)
-    private val red = Color.rgb(194, 57, 49)
-    private val border = Color.rgb(225, 227, 232)
-    private val pale = Color.rgb(242, 243, 245)
+    private val ink = Color.rgb(31, 43, 40)
+    private val muted = Color.rgb(79, 98, 92)
+    private val teal = Color.rgb(40, 88, 79)
+    private val canvas = Color.rgb(246, 247, 242)
+    private val tealSurface = Color.rgb(227, 239, 232)
+    private val red = Color.rgb(151, 47, 42)
+    private val redSurface = Color.rgb(253, 237, 234)
+    private val border = Color.rgb(216, 225, 219)
     private val white = Color.WHITE
     private val ticker = object : Runnable {
         override fun run() {
@@ -97,7 +106,10 @@ class StudyActivity : Activity() {
                 selectedChoice = savedInstanceState.getInt("choice", -1).takeIf { session.phase == 2 && it in session.choices() }
                 revealed = savedInstanceState.getBoolean("revealed")
                 accepted = savedInstanceState.getBoolean("accepted")
-                feedback = savedInstanceState.getString("feedback", "")
+                wrongPair = savedInstanceState.getInt("wrongPair", -1).takeIf {
+                    session.phase == 1 && it in session.batch() && it !in session.matchedTranslations
+                }
+                typingIncorrect = savedInstanceState.getBoolean("typingIncorrect")
                 typingValue = savedInstanceState.getString("typing", "")
                 remainingMs = savedInstanceState.getLong("remaining", 5000L).coerceIn(0L, 5000L)
                 val answeredWords = savedInstanceState.getStringArrayList("recallWords") ?: arrayListOf()
@@ -105,11 +117,7 @@ class StudyActivity : Activity() {
                 if (answeredWords.size == answers.size) answeredWords.forEachIndexed { i, word -> recallAnswers[word] = answers[i] }
                 failedWords.addAll(savedInstanceState.getStringArrayList("failedWords") ?: emptyList())
             }
-            @Suppress("DEPRECATION")
-            run { window.statusBarColor = white; window.navigationBarColor = white; window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR }
-            content = column().apply { setPadding(dp(16), dp(12), dp(16), dp(14)); setBackgroundColor(white) }
-            val root = FrameLayout(this).apply { setBackgroundColor(white); fitsSystemWindows = true; addView(content) }
-            setContentView(root)
+            prepareScreen()
             render()
         } catch (_: Exception) { showMessage("Не удалось открыть занятие. Вернитесь и проверьте список слов.") }
     }
@@ -125,72 +133,211 @@ class StudyActivity : Activity() {
             out.putStringArrayList("failedWords", ArrayList(failedWords))
             out.putStringArrayList("recallWords", ArrayList(recallAnswers.keys)); out.putBooleanArray("recallAnswers", recallAnswers.values.toBooleanArray())
             out.putInt("selected", selectedWord ?: -1); out.putInt("choice", selectedChoice ?: -1); out.putBoolean("revealed", revealed); out.putBoolean("accepted", accepted)
-            out.putString("feedback", feedback); out.putString("typing", typingValue); out.putLong("remaining", if (deadline != 0L) (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0) else remainingMs)
+            out.putInt("wrongPair", wrongPair ?: -1)
+            out.putBoolean("typingIncorrect", typingIncorrect)
+            out.putString("typing", typingValue)
+            out.putLong("remaining", if (deadline != 0L) (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0) else remainingMs)
         }
         super.onSaveInstanceState(out)
     }
     private fun fingerprint(words: String, lists: String, category: String?): String = MessageDigest.getInstance("SHA-256").digest("$words\u0000$lists\u0000$category".toByteArray()).joinToString("") { "%02x".format(it) }
-    private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
-    private fun shape(fill: Int, stroke: Int? = null, radius: Int = 12, strokeWidth: Int = 1) = GradientDrawable().apply { setColor(fill); cornerRadius = dp(radius).toFloat(); if (stroke != null) setStroke(dp(strokeWidth), stroke) }
-    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    private fun row() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-    private fun label(value: String, size: Float, color: Int = ink, bold: Boolean = false) = TextView(this).apply { text = value; textSize = size; setTextColor(color); if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
-    private fun action(value: String, fill: Int, color: Int, outline: Int? = null, run: () -> Unit) = label(value, 17f, color, true).apply {
-        gravity = Gravity.CENTER; background = shape(fill, outline); minHeight = dp(48); setPadding(dp(12), dp(5), dp(12), dp(5)); isClickable = true; isFocusable = true; setOnClickListener { run() }
+    private fun dp(value: Int) = (value * resources.displayMetrics.density + .5f).toInt()
+
+    private fun shape(fill: Int, stroke: Int? = null, radius: Int = 14, strokeWidth: Int = 1) = GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = dp(radius).toFloat()
+        if (stroke != null) setStroke(dp(strokeWidth), stroke)
     }
-    private fun showMessage(message: String) { val c = column().apply { setPadding(dp(20), dp(32), dp(20), dp(20)) }; c.addView(label(message, 18f)); c.addView(action("Вернуться", teal, white) { finish() }); setContentView(c) }
-    private fun next(repeatCurrent: Boolean = false) { freezeTimer(); session.advance(repeatCurrent); feedback = ""; revealed = false; accepted = false; typingValue = ""; remainingMs = 5000; selectedWord = null; selectedChoice = null; render() }
-    private fun freezeTimer() { if (deadline != 0L) remainingMs = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0); deadline = 0; handler.removeCallbacks(ticker) }
-    private fun startTimer() { if (!resumed || revealed || session.phase != 3) return; handler.removeCallbacks(ticker); if (deadline == 0L) deadline = SystemClock.elapsedRealtime() + remainingMs; ticker.run() }
-    private fun revealAnswer() { freezeTimer(); revealed = true; render() }
+
+    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun row() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+
+    private fun label(value: String, size: Float, color: Int = ink, bold: Boolean = false) = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(color)
+        if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
+    private fun title(value: String, size: Float = 28f) = label(value, size).apply {
+        typeface = Typeface.create("serif", Typeface.NORMAL)
+    }
+
+    private fun action(value: String, primary: Boolean = false, run: () -> Unit) =
+        label(value, 15f, if (primary) white else teal, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = shape(if (primary) teal else tealSurface)
+            minHeight = dp(48)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            isFocusable = true
+            setOnClickListener { run() }
+        }
+
+    private fun LinearLayout.place(view: View, gap: Int = 0, weight: Float = 0f) {
+        addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, weight).apply {
+            topMargin = dp(gap)
+        })
+    }
+
+    private fun panel(fill: Int = white, outline: Int? = border) = column().apply {
+        background = shape(fill, outline, radius = 22)
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+    }
+
+    private fun prepareScreen() {
+        @Suppress("DEPRECATION")
+        run {
+            window.statusBarColor = canvas
+            window.navigationBarColor = canvas
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
+        content = column().apply {
+            setPadding(dp(16), dp(12), dp(16), dp(20))
+            isFocusableInTouchMode = true
+        }
+        scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
+        }
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(canvas)
+            fitsSystemWindows = true
+            addView(scroll)
+        }
+        setContentView(root)
+        content.requestFocus()
+    }
+
+    private fun showMessage(message: String) {
+        prepareScreen()
+        val card = panel()
+        card.place(title(if (reviewPhase == null) "Обучение" else "Повторение"))
+        card.place(label(message, 16f, muted), gap = 10)
+        card.place(action("Вернуться", primary = true) { finish() }, gap = 16)
+        content.place(card)
+    }
+
+    private fun next(repeatCurrent: Boolean = false) {
+        freezeTimer()
+        session.advance(repeatCurrent)
+        wrongPair = null
+        typingIncorrect = false
+        revealed = false
+        accepted = false
+        typingValue = ""
+        remainingMs = 5000
+        selectedWord = null
+        selectedChoice = null
+        render()
+        scroll.scrollTo(0, 0)
+    }
+
+    private fun freezeTimer() {
+        if (deadline != 0L) remainingMs = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0)
+        deadline = 0
+        handler.removeCallbacks(ticker)
+    }
+
+    private fun startTimer() {
+        if (!resumed || revealed || session.phase != 3) return
+        handler.removeCallbacks(ticker)
+        if (deadline == 0L) deadline = SystemClock.elapsedRealtime() + remainingMs
+        ticker.run()
+    }
+
+    private fun revealAnswer() {
+        freezeTimer()
+        revealed = true
+        render()
+    }
 
     private fun render() {
         freezeTimer()
+        timerLabel = null
         content.removeAllViews()
-        val header = row()
-        header.addView(action("×", white, ink, border) { finish() }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        val info = column().apply { setPadding(dp(12), 0, 0, 0) }
-        val infoRow = row()
-        infoRow.addView(label(listName, 14f, muted).apply { maxLines = 1 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val count = if (session.phase == 1) "${session.matchedWords.size} из ${session.batch().size} пар" else if (session.phase < StudySession.FINISHED) "${session.index + 1} из ${session.stageSize}" else "Готово"
-        infoRow.addView(label(count, 14f, muted))
-        info.addView(infoRow)
-        val progress = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = session.stageSize; setProgress(if (session.phase == 1) session.index + session.matchedWords.size else if (session.phase == StudySession.FINISHED) session.stageSize else session.index + 1); progressTintList = android.content.res.ColorStateList.valueOf(teal); progressBackgroundTintList = android.content.res.ColorStateList.valueOf(pale) }
-        info.addView(progress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(5)).apply { topMargin = dp(5) })
-        header.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        content.addView(header)
+        addHeader()
         if (session.phase == StudySession.FINISHED) {
-            content.addView(label(if (reviewPhase == null) "Занятие завершено!" else "Повторение завершено!", 24f, ink, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-            content.addView(label("Ответы сохранены на телефоне. Для отправки на другое устройство нажмите синхронизацию.", 16f, muted))
-            content.addView(action("К словарю", orange, white) { finish() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(12) }); return
+            val card = panel(tealSurface, null)
+            card.place(title(if (reviewPhase == null) "Занятие завершено!" else "Повторение завершено!"))
+            card.place(label("Ответы сохранены на телефоне. Перенести их на другое устройство можно через синхронизацию.", 15f, muted), gap = 8)
+            card.place(action("К словарю", primary = true) { finish() }, gap = 18)
+            content.place(card, gap = 20)
+            return
         }
-        val titles = listOf("ЗНАКОМСТВО СО СЛОВОМ", "НАЙДИТЕ ПАРЫ", "УГАДАЙТЕ СЛОВО", "ВСПОМНИТЕ СЛОВО", "НАПЕЧАТАЙТЕ СЛОВО")
-        content.addView(label(titles[session.phase], 14f, muted, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)))
-        when (session.phase) { 0 -> introduction(); 1 -> pairs(); 2 -> guess(); 3 -> recall(); 4 -> typing() }
+        val titles = listOf("Знакомство со словом", "Найдите пары", "Угадайте слово", "Вспомните слово", "Напечатайте слово")
+        content.place(title(titles[session.phase]), gap = 18)
+        when (session.phase) {
+            0 -> introduction()
+            1 -> pairs()
+            2 -> guess()
+            3 -> recall()
+            4 -> typing()
+        }
         if (resumed && session.phase == 3 && !revealed) startTimer()
     }
-    private fun bigText(value: String, size: Float = 27f, serif: Boolean = false) = label(value, size).apply {
-        gravity = Gravity.CENTER; setPadding(dp(16), dp(8), dp(16), dp(8)); maxLines = 8
-        if (serif) typeface = Typeface.create("serif", Typeface.NORMAL)
-        setAutoSizeTextTypeUniformWithConfiguration(18, size.toInt(), 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+
+    private fun addHeader() {
+        val header = row()
+        val close = action("×") { finish() }.apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22f)
+            setPadding(0, 0, 0, 0)
+            contentDescription = "Закрыть занятие"
+        }
+        header.addView(close, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val info = column()
+        info.place(label(if (reviewPhase == null) "Обучение" else "Повторение", 12f, teal, bold = true))
+        info.place(label(listName, 14f, muted))
+        header.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
+        val count = when (session.phase) {
+            1 -> "${session.matchedWords.size} из ${session.batch().size} пар"
+            StudySession.FINISHED -> "Готово"
+            else -> "${session.index + 1} из ${session.stageSize}"
+        }
+        header.addView(label(count, 13f, teal, bold = true).apply {
+            gravity = Gravity.END
+            setPadding(dp(8), 0, 0, 0)
+        })
+        content.place(header)
+        val progress = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = session.stageSize
+            this.progress = when (session.phase) {
+                1 -> session.index + session.matchedWords.size
+                StudySession.FINISHED -> session.stageSize
+                else -> session.index + 1
+            }
+            progressTintList = ColorStateList.valueOf(teal)
+            progressBackgroundTintList = ColorStateList.valueOf(tealSurface)
+        }
+        content.addView(progress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply { topMargin = dp(8) })
     }
-    private fun splitCard(top: View, bottom: View): LinearLayout {
-        val card = column().apply { background = shape(white, border); clipToOutline = true }
-        card.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        card.addView(View(this).apply { setBackgroundColor(border) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
-        card.addView(bottom, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        content.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        return card
+
+    private fun wordBlock(caption: String, word: String, size: Float = 32f) = column().apply {
+        gravity = Gravity.CENTER
+        minimumHeight = dp(112)
+        setPadding(dp(4), dp(8), dp(4), dp(8))
+        place(label(caption, 13f, teal, bold = true).apply { gravity = Gravity.CENTER })
+        place(title(word, size).apply { gravity = Gravity.CENTER }, gap = 6)
     }
+
     @Suppress("ClickableViewAccessibility")
     private fun introduction() {
-        val card = splitCard(bigText(session.current.word, 36f, true), bigText(session.current.translation, 30f))
+        val card = panel()
+        card.place(wordBlock("Слово", session.current.word, 36f), weight = 1f)
+        card.addView(View(this).apply { setBackgroundColor(border) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
+        card.place(wordBlock("Перевод", session.current.translation, 30f), weight = 1f)
         val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent): Boolean = true
+            override fun onDown(e: MotionEvent) = true
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
-                val start = e1 ?: return false; val dx = e2.x - start.x; val dy = e2.y - start.y
+                val start = e1 ?: return false
+                val dx = e2.x - start.x
+                val dy = e2.y - start.y
                 if (kotlin.math.abs(dx) < dp(60) || kotlin.math.abs(dx) <= kotlin.math.abs(dy)) return false
-                if (dx < 0) next() else if (session.previousIntroduction()) { feedback = ""; render() }
+                if (dx < 0) next() else previousIntroduction()
                 return true
             }
         })
@@ -198,92 +345,322 @@ class StudyActivity : Activity() {
         card.isFocusable = true
         card.setOnTouchListener { _, event -> detector.onTouchEvent(event); true }
         card.accessibilityDelegate = object : View.AccessibilityDelegate() {
-            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(host, info); info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, "Следующее слово")); if (session.index > 0) info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, "Предыдущее слово")) }
-            override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean = when (action) { AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> { next(); true }; AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> { if (session.previousIntroduction()) { render(); true } else false }; else -> super.performAccessibilityAction(host, action, args) }
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, "Следующее слово"))
+                if (session.index > 0) info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, "Предыдущее слово"))
+            }
+            override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean = when (action) {
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> { next(); true }
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> previousIntroduction()
+                else -> super.performAccessibilityAction(host, action, args)
+            }
         }
-        content.addView(label("Смахните влево или вправо", 14f, muted).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)))
+        content.place(card, gap = 12, weight = 1f)
+        content.place(label("Смахните влево для следующего слова", 14f, muted).apply { gravity = Gravity.CENTER }, gap = 12)
     }
-    private fun pairs() {
-        if (feedback.isNotEmpty()) content.addView(label(feedback, 14f, if (feedback.startsWith("Верно")) teal else orange).apply { gravity = Gravity.CENTER })
-        val grid = row().apply { gravity = Gravity.FILL_VERTICAL }
-        val left = column(); val right = column()
-        grid.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-        grid.addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = dp(10) })
-        fun cell(column: LinearLayout, text: String, matched: Boolean, selected: Boolean, run: () -> Unit) {
-            val item = action(text, if (matched) pale else white, if (matched) muted else ink, if (selected) orange else border, run).apply { maxLines = 3; setAutoSizeTextTypeUniformWithConfiguration(14, 20, 1, android.util.TypedValue.COMPLEX_UNIT_SP); isEnabled = !matched; alpha = 1f; contentDescription = "$text${if (matched) ", пара найдена" else if (selected) ", выбрано" else ""}" }
-            column.addView(item, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(8) })
-        }
-        session.batch().forEach { i -> cell(left, session.words[i].word, i in session.matchedWords, selectedWord == i) { selectedWord = i; feedback = ""; render() } }
-        session.translationOrder().forEach { i -> cell(right, session.words[i].translation, i in session.matchedTranslations, false) {
-            val selected = selectedWord
-            if (selected == null) { feedback = "Сначала выберите слово"; render() }
-            else if (session.canPair(selected, i)) {
-                val word = session.words[selected].word
-                if (reviewPhase == null || saveReview(word, word !in failedWords)) {
-                    failedWords.remove(word); session.pair(selected, i); selectedWord = null; feedback = ""; render()
+
+    private fun previousIntroduction(): Boolean {
+        if (!session.previousIntroduction()) return false
+        render()
+        scroll.scrollTo(0, 0)
+        return true
+    }
+
+    private enum class AnswerMark(val caption: String) {
+        SELECTED("Выбрано"), CORRECT("✓ Верно"), INCORRECT("× Неверно"), NEEDS_WORD("Сначала слово")
+    }
+
+    private fun answerTile(
+        value: String,
+        mark: AnswerMark?,
+        enabled: Boolean = true,
+        showCaption: Boolean = true,
+        onClick: () -> Unit
+    ) =
+        column().apply {
+            val markColor = if (mark == AnswerMark.INCORRECT) red else teal
+            val fill = when (mark) {
+                AnswerMark.INCORRECT -> redSurface
+                AnswerMark.CORRECT, AnswerMark.SELECTED, AnswerMark.NEEDS_WORD -> tealSurface
+                null -> white
+            }
+            background = if (mark == null) shape(fill, border) else shape(fill, markColor, strokeWidth = 3)
+            minimumHeight = dp(60)
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            isFocusable = true
+            contentDescription = if (mark == null) value else "$value, ${mark.caption}"
+            val answer = label(value, 16f, ink, bold = true).apply { gravity = Gravity.CENTER }
+            if (showCaption) {
+                place(answer)
+                place(label(mark?.caption.orEmpty(), 12f, markColor, bold = true).apply {
+                    gravity = Gravity.CENTER
+                    visibility = if (mark == null) View.INVISIBLE else View.VISIBLE
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                })
+            } else {
+                val face = FrameLayout(this@StudyActivity)
+                answer.setPadding(dp(24), 0, dp(24), 0)
+                face.addView(answer, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+                if (mark != null) {
+                    val symbol = label(if (mark == AnswerMark.CORRECT) "✓" else "×", 18f, markColor, bold = true).apply {
+                        setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18f)
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        gravity = Gravity.CENTER
+                    }
+                    face.addView(symbol, FrameLayout.LayoutParams(dp(24), -2, Gravity.END or Gravity.CENTER_VERTICAL))
                 }
-            } else { if (reviewPhase != null) failedWords.add(session.words[selected].word); feedback = "Попробуйте ещё раз"; render() }
-        } }
-        content.addView(grid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+                place(face)
+            }
+            setOnClickListener { onClick() }
+            isEnabled = enabled
+        }
+
+    private fun pairs() {
+        val grid = row().apply { gravity = Gravity.TOP }
+        val words = column()
+        val translations = column()
+        grid.addView(words, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        grid.addView(translations, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = dp(8) })
+        for (index in session.batch()) {
+            val matched = index in session.matchedWords
+            val mark = when {
+                matched -> AnswerMark.CORRECT
+                selectedWord == index -> AnswerMark.SELECTED
+                else -> null
+            }
+            words.place(answerTile(session.words[index].word, mark, enabled = !matched) {
+                selectedWord = index
+                wrongPair = null
+                render()
+            }, gap = 6, weight = 1f)
+        }
+        for (index in session.translationOrder()) {
+            val matched = index in session.matchedTranslations
+            val mark = when {
+                matched -> AnswerMark.CORRECT
+                wrongPair == index && selectedWord == null -> AnswerMark.NEEDS_WORD
+                wrongPair == index -> AnswerMark.INCORRECT
+                else -> null
+            }
+            translations.place(answerTile(session.words[index].translation, mark, enabled = !matched) {
+                val wordIndex = selectedWord
+                if (wordIndex == null) {
+                    wrongPair = index
+                    render()
+                    content.announceForAccessibility("Сначала выберите слово слева")
+                    return@answerTile
+                }
+                val word = session.words[wordIndex].word
+                if (!session.canPair(wordIndex, index)) {
+                    if (reviewPhase != null) failedWords.add(word)
+                    wrongPair = index
+                    render()
+                    content.announceForAccessibility("Неверная пара")
+                } else if (reviewPhase == null || saveReview(word, word !in failedWords)) {
+                    val batchStart = session.index
+                    failedWords.remove(word)
+                    session.pair(wordIndex, index)
+                    selectedWord = null
+                    wrongPair = null
+                    render()
+                    if (session.index != batchStart || session.phase != 1) scroll.scrollTo(0, 0)
+                    content.announceForAccessibility("Верная пара")
+                }
+            }, gap = 6, weight = 1f)
+        }
+        content.place(grid, gap = 12, weight = 1f)
     }
+
     private fun guess() {
-        val body = column()
-        body.addView(bigText(session.current.translation, 34f, true).apply { background = shape(white, border) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        val options = column().apply { setPadding(0, dp(12), 0, 0) }
-        session.choices().forEach { i ->
-            val chosen = selectedChoice == i
-            val item = action(session.choiceWords[i].word, if (chosen && accepted) pale else white, ink, border) {
-                if (!accepted) { selectedChoice = i; accepted = session.correctChoice(i); if (reviewPhase != null && !accepted) failedWords.add(session.current.word); render() }
-            }.apply { gravity = Gravity.CENTER; maxLines = 2; setAutoSizeTextTypeUniformWithConfiguration(14, 20, 1, android.util.TypedValue.COMPLEX_UNIT_SP); background = shape(if (chosen && accepted) pale else white, if (chosen) if (accepted) teal else red else border, strokeWidth = if (chosen) 3 else 1); contentDescription = "${session.choiceWords[i].word}${if (chosen) if (accepted) ", верно" else ", неверно" else ""}" }
-            options.addView(item, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(6) })
+        val prompt = panel(tealSurface, null)
+        prompt.place(wordBlock("Перевод", session.current.translation))
+        content.place(prompt, gap = 12)
+        for (index in session.choices()) {
+            val mark = when {
+                selectedChoice != index -> null
+                accepted -> AnswerMark.CORRECT
+                else -> AnswerMark.INCORRECT
+            }
+            val word = session.choiceWords[index].word
+            content.place(answerTile(word, mark, enabled = !accepted, showCaption = false) {
+                selectedChoice = index
+                accepted = session.correctChoice(index)
+                if (reviewPhase != null && !accepted) failedWords.add(session.current.word)
+                render()
+                val result = if (accepted) "Верно" else "Неверно"
+                content.announceForAccessibility("$word, $result")
+            }, gap = 8)
         }
-        body.addView(options, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        content.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        if (accepted) content.addView(action("Далее  →", orange, white) {
-            val word = session.current.word
-            if (reviewPhase == null || saveReview(word, word !in failedWords)) { failedWords.remove(word); next() }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(8) })
+        if (accepted) {
+            content.place(action("Далее", primary = true) {
+                val word = session.current.word
+                if (reviewPhase == null || saveReview(word, word !in failedWords)) {
+                    failedWords.remove(word)
+                    next()
+                }
+            }, gap = 14)
+        }
     }
+
     private fun recall() {
-        val bottom = FrameLayout(this)
-        if (revealed) bottom.addView(bigText(session.current.translation, 30f), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        else {
-            val show = action("Показать перевод", white, teal, border) { revealAnswer() }
-            timerLabel = show
-            bottom.addView(show, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(50), Gravity.CENTER))
-        }
-        splitCard(bigText(session.current.word, 36f, true), bottom)
+        val card = panel()
+        card.place(wordBlock("Слово", session.current.word, 36f))
         if (revealed) {
-            val controls = row()
-            controls.addView(action("Не помню", white, ink, border) { recordRecall(false) }, LinearLayout.LayoutParams(0, dp(52), 1f))
-            controls.addView(action("Помню", orange, white) { recordRecall(true) }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = dp(10) })
-            content.addView(controls, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(12) })
+            val answer = panel(tealSurface, null)
+            answer.place(wordBlock("Перевод", session.current.translation, 30f))
+            card.place(answer, gap = 8)
+            val controls = row().apply { gravity = Gravity.TOP }
+            controls.addView(action("Не помню") { recordRecall(false) },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            controls.addView(action("Помню", primary = true) { recordRecall(true) },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
+            card.place(controls, gap = 14)
+        } else {
+            timerLabel = action("Показать перевод") { revealAnswer() }
+            card.place(requireNotNull(timerLabel), gap = 8)
         }
+        content.place(card, gap = 12)
     }
+
     private fun saveReview(word: String, remembered: Boolean): Boolean {
         val successes = prefs.getInt("successes:$word", 0)
-        if (!(remembered && recallAnswers[word] == true) && !prefs.edit().putLong("due:$word", ReviewSchedule.nextDue(System.currentTimeMillis(), successes, remembered)).putInt("successes:$word", ReviewSchedule.nextSuccesses(successes, remembered)).putBoolean("progressDirty:$word", true).commit()) { feedback = "Не удалось сохранить ответ"; android.widget.Toast.makeText(this, feedback, android.widget.Toast.LENGTH_LONG).show(); return false }
+        if (!(remembered && recallAnswers[word] == true)) {
+            val saved = prefs.edit()
+                .putLong("due:$word", ReviewSchedule.nextDue(System.currentTimeMillis(), successes, remembered))
+                .putInt("successes:$word", ReviewSchedule.nextSuccesses(successes, remembered))
+                .putBoolean("progressDirty:$word", true)
+                .commit()
+            if (!saved) {
+                android.widget.Toast.makeText(this, "Не удалось сохранить ответ", android.widget.Toast.LENGTH_LONG).show()
+                return false
+            }
+        }
         recallAnswers[word] = remembered
         return true
     }
+
     private fun recordRecall(remembered: Boolean) {
         if (saveReview(session.current.word, remembered)) next(repeatCurrent = !remembered)
     }
+
     private fun typing() {
-        val bottom = column().apply { gravity = Gravity.CENTER; setPadding(dp(16), dp(8), dp(16), dp(8)) }
-        if (revealed) bottom.addView(bigText(session.current.word, 30f))
-        val input = EditText(this).apply { hint = "Английское слово"; textSize = 19f; setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS; imeOptions = EditorInfo.IME_ACTION_DONE; filters = arrayOf(android.text.InputFilter.LengthFilter(100)); setText(typingValue); setSelection(text.length); isEnabled = !accepted; addTextChangedListener(object : android.text.TextWatcher { override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit; override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { typingValue = s?.toString() ?: "" }; override fun afterTextChanged(s: android.text.Editable?) = Unit }) }
-        if (!revealed) bottom.addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        if (feedback.isNotEmpty()) bottom.addView(label(feedback, 16f, if (accepted) teal else orange))
-        val buttons = row().apply { setPadding(0, dp(10), 0, 0) }
-        buttons.addView(action("Помощь", white, ink, border) { (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0); if (reviewPhase != null) failedWords.add(session.current.word); revealed = true; feedback = ""; render() }, LinearLayout.LayoutParams(0, dp(52), 1f))
-        buttons.addView(action(if (revealed || accepted) "Далее" else "Проверить", orange, white) {
-            if (revealed || accepted) {
-                val word = session.current.word
-                if (reviewPhase == null || saveReview(word, word !in failedWords)) { failedWords.remove(word); next(repeatCurrent = revealed) }
-            } else if (session.correctTyped(typingValue)) { (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0); accepted = true; feedback = "Верно"; render() } else { if (reviewPhase != null) failedWords.add(session.current.word); feedback = "Пока неверно. Попробуйте ещё раз."; input.error = feedback }
-        }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = dp(10) })
-        bottom.addView(buttons)
-        splitCard(bigText(session.current.translation, 34f, true), bottom)
+        val prompt = panel(tealSurface, null)
+        prompt.place(wordBlock("Перевод", session.current.translation))
+        content.place(prompt, gap = 12)
+
+        val answer = panel()
+        val word = session.current.word
+        if (revealed) {
+            answer.place(wordBlock("Подсказка", word, 30f))
+        } else {
+            addTypingInput(answer)
+        }
+        if (revealed || accepted) {
+            answer.place(action("Далее", primary = true) {
+                if (reviewPhase == null || saveReview(word, word !in failedWords)) {
+                    failedWords.remove(word)
+                    next(repeatCurrent = revealed)
+                }
+            }, gap = 14)
+        }
+        content.place(answer, gap = 12)
+    }
+
+    private fun addTypingInput(answer: LinearLayout) {
+        val input = EditText(this).apply {
+            id = View.generateViewId()
+            hint = "Английское слово"
+            textSize = 18f
+            setTextColor(ink)
+            setHintTextColor(muted)
+            setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            filters = arrayOf(android.text.InputFilter.LengthFilter(100))
+            minHeight = dp(52)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setText(typingValue)
+            setSelection(text.length)
+            isEnabled = !accepted
+        }
+        answer.place(label("Ваш ответ", 14f, ink, bold = true).apply { labelFor = input.id })
+        answer.place(input, gap = 6)
+        val status = label("", 14f, teal, bold = true).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        answer.place(status, gap = 6)
+        fun updateFeedback() {
+            val mark = when {
+                accepted -> AnswerMark.CORRECT
+                typingIncorrect -> AnswerMark.INCORRECT
+                else -> null
+            }
+            val description = when (mark) {
+                AnswerMark.CORRECT -> "✓ Верно"
+                AnswerMark.INCORRECT -> "× Неверно. Попробуйте ещё раз."
+                else -> ""
+            }
+            status.text = description
+            status.setTextColor(if (typingIncorrect) red else teal)
+            status.visibility = if (mark == null) View.GONE else View.VISIBLE
+            input.background = when (mark) {
+                AnswerMark.CORRECT -> shape(tealSurface, teal)
+                AnswerMark.INCORRECT -> shape(redSurface, red)
+                else -> shape(canvas, border)
+            }
+        }
+        updateFeedback()
+        if (accepted) {
+            status.post { status.announceForAccessibility("Верно") }
+            return
+        }
+
+        fun hideKeyboard() {
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
+        }
+        val check = action("Проверить", primary = true) {
+            if (session.correctTyped(typingValue)) {
+                hideKeyboard()
+                accepted = true
+                typingIncorrect = false
+                render()
+            } else {
+                if (reviewPhase != null) failedWords.add(session.current.word)
+                typingIncorrect = true
+                updateFeedback()
+            }
+        }
+        fun updateCheck() {
+            check.isEnabled = typingValue.isNotBlank()
+            check.alpha = if (check.isEnabled) 1f else .55f
+        }
+        updateCheck()
+        val buttons = row().apply { gravity = Gravity.TOP }
+        buttons.addView(action("Помощь") {
+            hideKeyboard()
+            if (reviewPhase != null) failedWords.add(session.current.word)
+            revealed = true
+            typingIncorrect = false
+            render()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        buttons.addView(check, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
+        answer.place(buttons, gap = 12)
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                typingValue = s?.toString().orEmpty()
+                if (typingIncorrect) {
+                    typingIncorrect = false
+                    updateFeedback()
+                }
+                updateCheck()
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        input.setOnEditorActionListener { _, action, _ ->
+            if (action != EditorInfo.IME_ACTION_DONE || !check.isEnabled) false else { check.performClick(); true }
+        }
     }
 }
