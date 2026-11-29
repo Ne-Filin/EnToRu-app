@@ -24,6 +24,7 @@ class ReaderBottomSheet(private val activity: Activity, content: View) {
         container.addView(content)
         dialog.setContentView(container)
         dialog.window?.apply {
+            AppMotion.dialog(this, sheet = true)
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setDimAmount(.5f); addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setGravity(Gravity.BOTTOM)
@@ -71,7 +72,9 @@ class ReaderBottomSheet(private val activity: Activity, content: View) {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
                     if (event.actionMasked == MotionEvent.ACTION_UP && translationY >= threshold) dialog.dismiss()
-                    else animate().translationY(0f).setDuration(160).start()
+                    else if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                        animate().translationY(0f).setDuration(180).setInterpolator(AppMotion.settle).start()
+                    } else translationY = 0f
                     dragging = false
                     return true
                 }

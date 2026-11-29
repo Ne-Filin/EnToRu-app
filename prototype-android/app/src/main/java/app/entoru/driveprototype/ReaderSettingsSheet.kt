@@ -52,7 +52,7 @@ class ReaderSettingsSheet(
         sheet.dialog.window?.navigationBarColor = palette.background
         form.addView(text("━━", 18f, palette.border).apply { gravity = Gravity.CENTER }, rowLp(dp(20)))
         val header = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(text("Настройки чтения", 24f, palette.ink).apply { typeface = Typeface.create("serif", Typeface.NORMAL) }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(text("Настройки чтения", 24f, palette.ink).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(button("✕", false) { sheet.dialog.dismiss() }.apply { contentDescription = "Закрыть настройки" }, LinearLayout.LayoutParams(dp(44), dp(44)))
         form.addView(header)
 

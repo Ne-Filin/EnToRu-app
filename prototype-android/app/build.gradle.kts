@@ -8,8 +8,8 @@ android {
         applicationId = "app.entoru.driveprototype"
         minSdk = 26
         targetSdk = 36
-        versionCode = 28
-        versionName = "0.28"
+        versionCode = 35
+        versionName = "0.35"
     }
 
     signingConfigs {

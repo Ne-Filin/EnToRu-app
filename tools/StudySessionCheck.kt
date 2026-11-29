@@ -29,12 +29,22 @@ fun main() {
     repeat(words.size) { restored.advance() }
     check(restored.phase == StudySession.FINISHED)
     val single = StudySession(listOf(StudyWord("book", "книга")), 0)
-    single.advance(); check(single.pair(0, 0)); check(single.choices() == listOf(0))
+    single.advance(); check(single.phase == 2 && single.choices() == listOf(0))
     single.advance(); check(single.phase == 3)
     single.advance(repeatCurrent = true); check(single.phase == 3 && single.current.word == "book")
     single.advance(); single.advance(repeatCurrent = true)
     check(single.phase == 4 && single.current.word == "book")
     single.advance(); check(single.phase == StudySession.FINISHED)
+
+    for (size in 1..StudySession.BATCH_SIZE) {
+        val study = StudySession(words.take(size), 44)
+        repeat(size) { study.advance() }
+        val expectedPhase = if (size < StudySession.BATCH_SIZE) 2 else 1
+        check(study.phase == expectedPhase && study.index == 0)
+    }
+    val legacy = StudySession(words.take(4), 44)
+    legacy.restore(1, 0, intArrayOf(0), intArrayOf(1))
+    check(legacy.phase == 2 && legacy.index == 0 && legacy.matchedWords.isEmpty())
 
     val retries = StudySession(words, 43)
     repeat(words.size) { retries.advance() }

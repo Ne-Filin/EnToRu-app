@@ -52,6 +52,7 @@ open class MainActivity : Activity() {
     private var activeWord: JSONObject? = null
     private var words = JSONArray()
     private val prefs by lazy { getSharedPreferences("entoru_prototype", MODE_PRIVATE) }
+    private val palette by lazy { AppPalettes.current(this) }
     private data class Change(val word: String, val translation: String?, val expectedHead: String, val expectedTranslation: String)
     private data class WordConflict(val word: String, val options: List<RevisionResolver.State>) : Exception()
     private data class PendingCategoryConflict(val head: String, val lists: List<CategoryList>) : Exception()
@@ -81,6 +82,7 @@ open class MainActivity : Activity() {
         // first so our final dimensions are in place before the window is shown.
         dialog.create()
         dialog.window?.apply {
+            AppMotion.dialog(this)
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(.32f)
@@ -153,7 +155,16 @@ open class MainActivity : Activity() {
         container.addView(remembered)
         container.addView(repeat)
         container.addView(Button(this).apply { text = "Проверить карточки"; setOnClickListener { nextCard() } })
-        val scroll = ScrollView(this).apply { addView(container) }
+        for (index in 0 until container.childCount) {
+            val child = container.getChildAt(index)
+            if (child is Button) {
+                child.backgroundTintList = android.content.res.ColorStateList.valueOf(palette.surface)
+                child.setTextColor(palette.accent)
+            } else if (child is TextView) {
+                child.setTextColor(palette.canvasInk)
+            }
+        }
+        val scroll = ScrollView(this).apply { setBackgroundColor(palette.canvas); addView(container) }
         setContentView(scroll)
         words = try { JSONArray(prefs.getString("words", "[]")) } catch (_: Exception) { wordsLoadError = true; JSONArray() }
         renderWords()
@@ -162,7 +173,7 @@ open class MainActivity : Activity() {
         savedAddTranslation = savedInstanceState?.getString("draftTranslation", "") ?: ""
         if (intent.getBooleanExtra("openWordsScreen", false)) {
             @Suppress("DEPRECATION")
-            run { window.statusBarColor = Color.WHITE; window.navigationBarColor = Color.WHITE; window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR }
+            run { window.statusBarColor = palette.canvas; window.navigationBarColor = palette.canvas; window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR }
             val id = prefs.getString("activeCategory", null)
             val name = if (id == null) "Все слова" else cachedCategories()?.find { it.id == id }?.name ?: "Список недоступен"
             wordScreen = WordListScreen(this, name, savedInstanceState?.getString("wordSearch", "") ?: "", { showAddWordDialog() }, { showWordDialog(it, false) }, { showWordDialog(it, true) }, if (id == null) null else { { showActiveCategoryActions() } })
@@ -300,37 +311,39 @@ open class MainActivity : Activity() {
             return
         }
         if (busy) { status.text = "Дождитесь окончания синхронизации."; return }
-        val ink = Color.rgb(20, 29, 46); val muted = Color.rgb(105, 116, 134); val teal = Color.rgb(79, 115, 115); val border = Color.rgb(223, 226, 232)
+        val ink = palette.title; val muted = palette.detail; val teal = palette.accent; val border = palette.border
         fun caption(value: String, size: Float, color: Int = ink) = TextView(this).apply { text = value; textSize = size; setTextColor(color) }
         fun formButton(value: String, fill: Int, color: Int, outline: Int? = null) = caption(value, 15f, color).apply {
             gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); background = rounded(fill, outline); minHeight = dp(48); setPadding(dp(12), dp(6), dp(12), dp(6)); isClickable = true; isFocusable = true
         }
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)) }
         val category = cachedCategories()?.find { it.id == prefs.getString("activeCategory", null) }
-        form.addView(caption("Добавить слово", 25f).apply { typeface = Typeface.create("serif", Typeface.NORMAL) })
+        form.addView(caption("Добавить слово", 25f).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
         form.addView(caption("Список: ${category?.name ?: "Все слова"}", 13f, muted).apply { setPadding(0, dp(4), 0, dp(14)) })
         form.addView(caption("Слово на английском", 14f, ink))
-        val word = EditText(this).apply { hint = "Например, book"; textSize = 16f; setTextColor(ink); setHintTextColor(muted); isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(100)); background = rounded(Color.WHITE, border); setPadding(dp(12), dp(8), dp(12), dp(8)); setText(savedAddWord) }
+        val word = EditText(this).apply { hint = "Например, book"; textSize = 16f; setTextColor(ink); setHintTextColor(muted); isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(100)); background = rounded(palette.surface, border); setPadding(dp(12), dp(8), dp(12), dp(8)); setText(savedAddWord) }
         addWordInput = word
         form.addView(word, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(6) })
-        val lookup = formButton("Найти перевод", Color.rgb(242, 243, 245), teal)
+        val lookup = if (palette.isLime) {
+            formButton("Найти перевод", palette.secondary, palette.secondaryInk)
+        } else formButton("Найти перевод", palette.softAccent, teal)
         form.addView(lookup, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
         val explanation = caption("Выберите перевод или введите его самостоятельно.", 13f, muted).apply { setPadding(0, dp(10), 0, dp(8)) }
         form.addView(explanation)
         val alternatives = Spinner(this).apply { visibility = View.GONE }
         form.addView(alternatives, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         form.addView(caption("Перевод", 14f))
-        val translation = EditText(this).apply { hint = "Например, книга"; textSize = 16f; setTextColor(ink); setHintTextColor(muted); isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(200)); background = rounded(Color.WHITE, border); setPadding(dp(12), dp(8), dp(12), dp(8)); setText(savedAddTranslation) }
+        val translation = EditText(this).apply { hint = "Например, книга"; textSize = 16f; setTextColor(ink); setHintTextColor(muted); isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(200)); background = rounded(palette.surface, border); setPadding(dp(12), dp(8), dp(12), dp(8)); setText(savedAddTranslation) }
         addTranslationInput = translation
         form.addView(translation, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(6) })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val cancel = formButton("Отмена", Color.WHITE, ink, border)
-        val add = formButton("Добавить", teal, Color.WHITE)
+        val cancel = formButton("Отмена", palette.surface, ink, border)
+        val add = formButton("Добавить", palette.primary, palette.primaryInk)
         actions.addView(cancel, LinearLayout.LayoutParams(0, dp(50), 1f))
         actions.addView(add, LinearLayout.LayoutParams(0, dp(50), 1f).apply { leftMargin = dp(10) })
         form.addView(actions, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(20) })
         val dialog = AlertDialog.Builder(this).setView(ScrollView(this).apply { isFillViewport = false; addView(form) }).create()
-        form.background = rounded(Color.WHITE, radius = 18)
+        form.background = rounded(palette.surface, radius = 18)
         configureWordDialog(dialog)
         addDialog = dialog
         cancel.setOnClickListener { dialog.dismiss() }
@@ -867,15 +880,15 @@ open class MainActivity : Activity() {
         val word = item.getString("word")
         if (deleting) { showDeleteWordOptions(word); return }
         val oldTranslation = item.getString("translation")
-        val ink = Color.rgb(20, 29, 46); val muted = Color.rgb(105, 116, 134); val teal = Color.rgb(79, 115, 115); val border = Color.rgb(223, 226, 232); val red = Color.rgb(188, 74, 64)
+        val ink = palette.title; val muted = palette.detail; val teal = palette.accent; val border = palette.border; val red = Color.rgb(188, 74, 64)
         fun label(value: String, size: Float, color: Int = ink) = TextView(this).apply { text = value; textSize = size; setTextColor(color) }
         fun action(value: String, fill: Int, color: Int, outline: Int? = null) = label(value, 15f, color).apply {
             gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); background = rounded(fill, outline); minHeight = dp(48); setPadding(dp(12), dp(6), dp(12), dp(6)); isClickable = true; isFocusable = true
         }
-        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)); background = rounded(Color.WHITE, radius = 18) }
-        form.addView(label(if (deleting) "Удалить слово?" else "Изменить слово", 25f).apply { typeface = Typeface.create("serif", Typeface.NORMAL) })
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)); background = rounded(palette.surface, radius = 18) }
+        form.addView(label(if (deleting) "Удалить слово?" else "Изменить слово", 25f).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
         form.addView(label(word, 19f, teal).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); setPadding(0, dp(10), 0, dp(12)) })
-        val field = EditText(this).apply { setText(oldTranslation); textSize = 16f; setTextColor(ink); isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(200)); background = rounded(Color.WHITE, border); setPadding(dp(12), dp(8), dp(12), dp(8)); setSelection(text.length) }
+        val field = EditText(this).apply { setText(oldTranslation); textSize = 16f; setTextColor(ink); isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(200)); background = rounded(palette.surface, border); setPadding(dp(12), dp(8), dp(12), dp(8)); setSelection(text.length) }
         if (deleting) {
             form.addView(label("Слово исчезнет из общего словаря и всех списков.", 15f, ink))
         } else {
@@ -884,8 +897,8 @@ open class MainActivity : Activity() {
         }
         form.addView(label("Изменение сохранится на телефоне и отправится на Google Диск при синхронизации.", 13f, muted).apply { setPadding(0, dp(14), 0, 0) })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val cancel = action("Отмена", Color.WHITE, ink, border)
-        val confirm = action(if (deleting) "Удалить" else "Сохранить", if (deleting) red else teal, Color.WHITE)
+        val cancel = action("Отмена", palette.surface, ink, border)
+        val confirm = action(if (deleting) "Удалить" else "Сохранить", if (deleting) red else palette.primary, if (deleting) Color.WHITE else palette.primaryInk)
         actions.addView(cancel, LinearLayout.LayoutParams(0, dp(50), 1f))
         actions.addView(confirm, LinearLayout.LayoutParams(0, dp(50), 1f).apply { leftMargin = dp(10) })
         form.addView(actions, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(20) })
@@ -991,7 +1004,7 @@ open class MainActivity : Activity() {
             if (allowed != null && item.getString("word") !in allowed) continue
             availableWords++
             val due = prefs.getLong("due:${item.getString("word")}", 0L)
-            if (due <= now && (activeWord == null || due < earliest)) {
+            if (reviewIsDue(due, now) && (activeWord == null || due < earliest)) {
                 activeWord = item
                 earliest = due
             } else if (activeWord == null && due < earliest) {

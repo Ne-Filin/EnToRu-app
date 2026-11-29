@@ -17,12 +17,12 @@ class MultiListDialogs(
     private val onDelete: (Boolean) -> Unit,
     private val onMerge: (CategoryList) -> Unit
 ) {
-    private val ink = Color.rgb(20, 29, 46)
-    private val muted = Color.rgb(105, 116, 134)
-    private val teal = Color.rgb(79, 115, 115)
+    private val palette = AppPalettes.current(activity)
+    private val ink = palette.title
+    private val muted = palette.detail
     private val red = Color.rgb(188, 74, 64)
-    private val border = Color.rgb(223, 226, 232)
-    private val pale = Color.rgb(242, 243, 245)
+    private val border = palette.border
+    private val pale = palette.softAccent
 
     fun show() {
         val form = form("Выбранные списки", "Выбрано: ${selected.size}")
@@ -59,25 +59,25 @@ class MultiListDialogs(
         val form = form("Объединить списки?", target.name)
         form.addView(text("Слова из выбранных списков будут добавлены в «${target.name}». Остальные списки, переводы и прогресс сохранятся. Повторяющиеся слова появятся один раз.", 15f))
         val dialog = dialog(form)
-        buttons(form, dialog, "Объединить", teal) { onMerge(target); dialog.dismiss() }
+        buttons(form, dialog, "Объединить", palette.primary) { onMerge(target); dialog.dismiss() }
         dialog.show()
     }
     private fun form(title: String, subtitle: String?) = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)); background = shape(Color.WHITE, radius = 18)
-        addView(text(title, 25f).apply { typeface = Typeface.create("serif", Typeface.NORMAL) })
+        orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)); background = shape(palette.surface, radius = 18)
+        addView(text(title, 25f).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
         if (subtitle != null) addView(text(subtitle, 14f, muted).apply { setPadding(0, dp(4), 0, dp(8)) })
     }
     private fun dialog(form: LinearLayout): AlertDialog = AlertDialog.Builder(activity).setView(ScrollView(activity).apply { addView(form) }).create().also(configure)
     private fun option(form: LinearLayout, title: String, description: String?, color: Int = ink, click: () -> Unit) {
-        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; background = shape(Color.WHITE, border); setPadding(dp(14), dp(12), dp(14), dp(12)); isClickable = true; isFocusable = true; setOnClickListener { click() } }
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; background = shape(palette.surface, border); setPadding(dp(14), dp(12), dp(14), dp(12)); isClickable = true; isFocusable = true; setOnClickListener { click() } }
         box.addView(text(title, 15f, color, true))
         if (description != null) box.addView(text(description, 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
         form.addView(box, lp(LinearLayout.LayoutParams.WRAP_CONTENT, 8))
     }
     private fun buttons(form: LinearLayout, dialog: AlertDialog, title: String, color: Int, action: () -> Unit) {
         val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(button("Отмена", Color.WHITE, ink, border) { dialog.dismiss() }, LinearLayout.LayoutParams(0, dp(50), 1f))
-        row.addView(button(title, color, Color.WHITE, click = action), LinearLayout.LayoutParams(0, dp(50), 1f).apply { leftMargin = dp(10) })
+        row.addView(button("Отмена", palette.surface, ink, border) { dialog.dismiss() }, LinearLayout.LayoutParams(0, dp(50), 1f))
+        row.addView(button(title, color, if (color == red) Color.WHITE else palette.primaryInk, click = action), LinearLayout.LayoutParams(0, dp(50), 1f).apply { leftMargin = dp(10) })
         form.addView(row, lp(dp(50), 20))
     }
     private fun text(value: String, size: Float, color: Int = ink, bold: Boolean = false) = TextView(activity).apply { text = value; textSize = size; setTextColor(color); if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }

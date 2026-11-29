@@ -1,7 +1,6 @@
 package app.entoru.driveprototype
 
 import android.app.Activity
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
@@ -27,14 +26,15 @@ class WordListScreen(
     private val onDelete: (JSONObject) -> Unit,
     private val onManage: (() -> Unit)? = null
 ) {
-    private val ink = Color.rgb(20, 29, 46)
-    private val muted = Color.rgb(105, 116, 134)
-    private val teal = Color.rgb(79, 115, 115)
-    private val border = Color.rgb(223, 226, 232)
-    private val pale = Color.rgb(242, 243, 245)
+    private val palette = AppPalettes.current(activity)
+    private val ink = palette.title
+    private val muted = palette.detail
+    private val teal = palette.accent
+    private val border = palette.border
+    private val pale = palette.softAccent
     private val rows = vertical()
     private val count = label("", 13f, muted)
-    private val headingTitle = label(title, 25f, ink).apply { typeface = Typeface.create("serif", Typeface.NORMAL); maxLines = 2 }
+    private val headingTitle = label(title, 25f, ink, true).apply { maxLines = 2 }
     private val message = label("", 14f, muted)
     private var items = emptyList<JSONObject>()
     private val search: EditText
@@ -42,18 +42,24 @@ class WordListScreen(
     val query: String get() = search.text.toString()
 
     init {
-        val screen = vertical().apply { setPadding(dp(16), dp(12), dp(16), 0); setBackgroundColor(Color.WHITE) }
+        val screen = vertical().apply { setPadding(dp(16), dp(12), dp(16), 0); setBackgroundColor(palette.canvas) }
         val heading = horizontal()
-        heading.addView(button("‹", pale, ink) { activity.finish() }.apply { textSize = 28f; contentDescription = "Назад к спискам" }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        heading.addView(activity.iconButton(R.drawable.ic_ui_back, "Назад к спискам", ink, shape(palette.surface, border)) {
+            activity.finish()
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         val headingText = vertical().apply { setPadding(dp(12), 0, dp(8), 0) }
         headingText.addView(headingTitle)
         headingText.addView(count)
         heading.addView(headingText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        if (onManage != null) heading.addView(button("⋮", pale, ink, action = onManage).apply { textSize = 24f; contentDescription = "Управление списком" }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(6) })
-        heading.addView(button("+", pale, teal, action = onAdd).apply { textSize = 26f; contentDescription = "Добавить слово" }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        if (onManage != null) heading.addView(
+            activity.iconButton(R.drawable.ic_ui_more, "Управление списком", palette.utilityInk, shape(palette.utility), onManage),
+            LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(6) }
+        )
+        heading.addView(activity.iconButton(R.drawable.ic_ui_add, "Добавить слово", palette.utilityInk, shape(palette.utility), onAdd),
+            LinearLayout.LayoutParams(dp(48), dp(48)))
         screen.addView(heading)
 
-        val searchLine = horizontal().apply { background = shape(Color.WHITE, border); setPadding(dp(14), 0, dp(14), 0) }
+        val searchLine = horizontal().apply { background = shape(palette.surface, border); setPadding(dp(14), 0, dp(14), 0) }
         searchLine.addView(ImageView(activity).apply { setImageResource(R.drawable.ic_ui_search); setColorFilter(muted); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, LinearLayout.LayoutParams(dp(20), dp(20)))
         search = EditText(activity).apply {
             hint = "Поиск слова или перевода"; setHintTextColor(muted); setTextColor(ink); textSize = 15f
@@ -69,7 +75,7 @@ class WordListScreen(
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = renderRows()
             override fun afterTextChanged(s: Editable?) = Unit
         })
-        val root = FrameLayout(activity).apply { fitsSystemWindows = true; setBackgroundColor(Color.WHITE) }
+        val root = FrameLayout(activity).apply { fitsSystemWindows = true; setBackgroundColor(palette.canvas) }
         root.addView(screen, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         root.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val width = minOf(dp(600), right - left)
@@ -99,12 +105,12 @@ class WordListScreen(
             return
         }
         filtered.forEach { item ->
-            val card = vertical().apply { background = shape(Color.WHITE, border); setPadding(dp(16), dp(14), dp(16), dp(12)) }
+            val card = vertical().apply { background = shape(palette.surface, border); setPadding(dp(16), dp(14), dp(16), dp(12)) }
             card.addView(label(item.optString("word"), 20f, ink, true))
             card.addView(label(item.optString("translation"), 16f, muted).apply { setPadding(0, dp(4), 0, 0) })
             val controls = horizontal().apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
             controls.addView(button("Изменить", pale, teal) { onEdit(item) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42)))
-            controls.addView(button("Удалить", Color.WHITE, muted, border) { onDelete(item) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42)).apply { leftMargin = dp(8) })
+            controls.addView(button("Удалить", palette.surface, muted, border) { onDelete(item) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42)).apply { leftMargin = dp(8) })
             card.addView(controls, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply { topMargin = dp(12) })
             rows.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
         }

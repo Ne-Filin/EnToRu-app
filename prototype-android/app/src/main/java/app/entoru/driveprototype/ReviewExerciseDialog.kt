@@ -2,7 +2,6 @@ package app.entoru.driveprototype
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -17,16 +16,17 @@ class ReviewExerciseDialog(
     private val configure: (AlertDialog) -> Unit,
     private val onChoose: (Int) -> Unit
 ) {
-    private val ink = Color.rgb(31, 43, 40)
-    private val muted = Color.rgb(79, 98, 92)
-    private val teal = Color.rgb(40, 88, 79)
-    private val border = Color.rgb(216, 225, 219)
-    private val pale = Color.rgb(246, 247, 242)
+    private val palette = AppPalettes.current(activity)
+    private val ink = palette.title
+    private val muted = palette.detail
+    private val teal = palette.accent
+    private val border = palette.border
+    private val pale = palette.softAccent
 
     fun show() {
         val form = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)); background = shape(Color.WHITE, radius = 22)
-            addView(text("Повторение", 28f).apply { typeface = Typeface.create("serif", Typeface.NORMAL) })
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)); background = shape(palette.surface, radius = 22)
+            addView(text("Повторение", 28f).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
             addView(text(listName, 14f, muted).apply { setPadding(0, dp(4), 0, 0) })
             addView(text("Пора повторить: $dueCount", 14f, teal, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         }
@@ -37,9 +37,10 @@ class ReviewExerciseDialog(
             Triple(3, "Вспомни", "Вспомните перевод слова"),
             Triple(4, "Напечатай", "Введите слово по переводу")
         )
+        val optionFill = if (palette.isLime) palette.surface else pale
         options.forEach { (phase, title, description) ->
             val row = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL; background = shape(pale, border, radius = 16); setPadding(dp(14), dp(10), dp(14), dp(10))
+                orientation = LinearLayout.VERTICAL; background = shape(optionFill, border, radius = 16); setPadding(dp(14), dp(10), dp(14), dp(10))
                 isClickable = true; isFocusable = true; contentDescription = "$title. $description"
                 setOnClickListener { dialog.dismiss(); onChoose(phase) }
             }
@@ -47,7 +48,16 @@ class ReviewExerciseDialog(
             row.addView(text(description, 13f, muted).apply { setPadding(0, dp(3), 0, 0) })
             form.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         }
-        val close = text("Отмена", 15f, ink, true).apply { gravity = Gravity.CENTER; background = shape(pale); minHeight = dp(48); isClickable = true; isFocusable = true; setOnClickListener { dialog.dismiss() } }
+        val closeFill = if (palette.isLime) palette.primary else pale
+        val closeInk = if (palette.isLime) palette.primaryInk else ink
+        val close = text("Отмена", 15f, closeInk, true).apply {
+            gravity = Gravity.CENTER
+            background = shape(closeFill)
+            pressFeedback(closeInk)
+            minHeight = dp(48)
+            isFocusable = true
+            setOnClickListener { dialog.dismiss() }
+        }
         form.addView(close, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
         dialog.show()
     }

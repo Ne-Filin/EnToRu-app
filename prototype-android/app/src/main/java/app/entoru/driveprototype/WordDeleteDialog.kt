@@ -18,12 +18,13 @@ class WordDeleteDialog(
     private val removeFromList: () -> Boolean,
     private val removeEverywhere: () -> Boolean
 ) {
-    private val ink = Color.rgb(20, 29, 46)
-    private val muted = Color.rgb(105, 116, 134)
-    private val teal = Color.rgb(79, 115, 115)
+    private val palette = AppPalettes.current(activity)
+    private val ink = palette.title
+    private val muted = palette.detail
+    private val teal = palette.accent
     private val red = Color.rgb(188, 74, 64)
-    private val border = Color.rgb(223, 226, 232)
-    private val pale = Color.rgb(242, 243, 245)
+    private val border = palette.border
+    private val pale = palette.softAccent
 
     fun show() {
         val form = form("Удалить слово?")
@@ -41,19 +42,19 @@ class WordDeleteDialog(
         form.addView(text("Слово исчезнет из общего словаря и всех списков. Изменение отправится на Диск при синхронизации.", 15f))
         val dialog = dialog(form)
         val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(button("Отмена", Color.WHITE, ink, border) { dialog.dismiss() }, LinearLayout.LayoutParams(0, dp(50), 1f))
+        row.addView(button("Отмена", palette.surface, ink, border) { dialog.dismiss() }, LinearLayout.LayoutParams(0, dp(50), 1f))
         row.addView(button("Удалить", red, Color.WHITE) { if (removeEverywhere()) dialog.dismiss() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { leftMargin = dp(10) })
         form.addView(row, lp(dp(50), 20))
         dialog.show()
     }
 
     private fun form(title: String) = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)); background = shape(Color.WHITE, radius = 18)
-        addView(text(title, 25f).apply { typeface = Typeface.create("serif", Typeface.NORMAL) })
+        orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)); background = shape(palette.surface, radius = 18)
+        addView(text(title, 25f).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
     }
     private fun dialog(form: LinearLayout): AlertDialog = AlertDialog.Builder(activity).setView(ScrollView(activity).apply { addView(form) }).create().also(configure)
     private fun option(form: LinearLayout, title: String, description: String, color: Int, onClick: () -> Unit) {
-        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; background = shape(Color.WHITE, border); setPadding(dp(14), dp(12), dp(14), dp(12)); isClickable = true; isFocusable = true; setOnClickListener { onClick() } }
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; background = shape(palette.surface, border); setPadding(dp(14), dp(12), dp(14), dp(12)); isClickable = true; isFocusable = true; setOnClickListener { onClick() } }
         box.addView(text(title, 15f, color, true)); box.addView(text(description, 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
         form.addView(box, lp(LinearLayout.LayoutParams.WRAP_CONTENT, 8))
     }

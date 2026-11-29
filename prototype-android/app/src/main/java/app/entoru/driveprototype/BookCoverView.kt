@@ -22,7 +22,7 @@ class BookCoverView(context: Context, private val book: Book) : View(context) {
         canvas.drawRoundRect(0f, 0f, 100f, 144f, 9f, 9f, paint)
         paint.style = Paint.Style.STROKE; paint.strokeWidth = .8f; paint.color = if (rabbit) Color.rgb(161, 190, 168) else Color.rgb(230, 180, 136)
         canvas.drawRoundRect(5f, 5f, 95f, 139f, 6f, 6f, paint)
-        paint.style = Paint.Style.FILL; paint.color = cream; paint.typeface = Typeface.create("serif", Typeface.BOLD); paint.textAlign = Paint.Align.CENTER
+        paint.style = Paint.Style.FILL; paint.color = cream; paint.typeface = Typeface.create("sans-serif", Typeface.BOLD); paint.textAlign = Paint.Align.CENTER
         paint.textSize = if (rabbit) 11f else 10.5f
         if (rabbit) { canvas.drawText("PETER", 50f, 23f, paint); canvas.drawText("RABBIT", 50f, 35f, paint) }
         else { canvas.drawText("THE GIFT", 50f, 23f, paint); canvas.drawText("OF THE MAGI", 50f, 35f, paint) }

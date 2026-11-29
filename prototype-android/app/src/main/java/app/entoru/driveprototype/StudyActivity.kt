@@ -13,10 +13,10 @@ import android.text.InputType
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
-import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -28,6 +28,7 @@ import android.widget.TextView
 import org.json.JSONArray
 import java.security.MessageDigest
 import kotlin.math.ceil
+import kotlin.math.abs
 
 class StudyActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("entoru_prototype", MODE_PRIVATE) }
@@ -51,20 +52,21 @@ class StudyActivity : Activity() {
     private var deadline = 0L
     private var resumed = false
     private var timerLabel: TextView? = null
-    private val ink = Color.rgb(31, 43, 40)
-    private val muted = Color.rgb(79, 98, 92)
-    private val teal = Color.rgb(40, 88, 79)
-    private val canvas = Color.rgb(246, 247, 242)
-    private val tealSurface = Color.rgb(227, 239, 232)
+    private val palette by lazy { AppPalettes.current(this) }
+    private val ink get() = palette.canvasInk
+    private val muted get() = palette.canvasDetail
+    private val teal get() = palette.accent
+    private val canvas get() = palette.canvas
+    private val tealSurface get() = palette.softAccent
     private val red = Color.rgb(151, 47, 42)
     private val redSurface = Color.rgb(253, 237, 234)
-    private val border = Color.rgb(216, 225, 219)
-    private val white = Color.WHITE
+    private val border get() = palette.border
+    private val white get() = palette.surface
     private val ticker = object : Runnable {
         override fun run() {
             if (!resumed || !::session.isInitialized || session.phase != 3 || revealed || deadline == 0L) return
             val left = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0)
-            if (left == 0L) { remainingMs = 0; deadline = 0; revealed = true; render(); return }
+            if (left == 0L) { remainingMs = 0; revealAnswer(); return }
             timerLabel?.text = "Показать перевод · ${ceil(left / 1000.0).toInt()}"
             handler.postDelayed(this, minOf(left, 250L))
         }
@@ -76,6 +78,7 @@ class StudyActivity : Activity() {
             val rawWords = prefs.getString("words", "[]") ?: "[]"
             val rawCategories = prefs.getString("categoriesLists", "[]") ?: "[]"
             reviewPhase = if (intent.hasExtra("reviewPhase")) intent.getIntExtra("reviewPhase", -1).also { require(it in 1..4) } else null
+            val newWordsOnly = reviewPhase == null && intent.getBooleanExtra("newWordsOnly", false)
             val categoryId = if (reviewPhase != null) intent.getStringExtra("reviewCategoryId") else prefs.getString("activeCategory", null)
             val category = if (categoryId == null) null else (CategoryCodec.decode(JSONArray(rawCategories)).find { it.id == categoryId } ?: throw IllegalStateException("Список не найден"))
             listName = category?.name ?: "Все слова"
@@ -83,18 +86,28 @@ class StudyActivity : Activity() {
             val array = JSONArray(rawWords)
             val eligible = (0 until array.length()).map { array.getJSONObject(it) }.map { StudyWord(it.getString("word"), it.getString("translation")) }.filter { allowed == null || it.word in allowed }
             if (eligible.isEmpty()) { showMessage("В выбранном списке пока нет слов. Добавьте слова и начните занятие снова."); return }
-            sourceFingerprint = fingerprint(rawWords, rawCategories, categoryId) + ":${reviewPhase ?: 0}"
+            sourceFingerprint = fingerprint(rawWords, rawCategories, categoryId) + ":${reviewPhase ?: 0}" +
+                if (newWordsOnly) ":new" else ""
             val canRestore = savedInstanceState != null && savedInstanceState.getString("source") == sourceFingerprint
-            val savedWords = if (canRestore && reviewPhase != null) savedInstanceState?.getStringArrayList("reviewWords") else null
+            val savedWords = if (canRestore) savedInstanceState?.getStringArrayList("sessionWords")
+                ?: savedInstanceState?.getStringArrayList("reviewWords") else null
             val words = when {
                 savedWords != null -> {
                     require(savedWords.isNotEmpty() && savedWords.distinct().size == savedWords.size)
                     savedWords.map { word -> eligible.find { it.word == word } ?: throw IllegalStateException("Список слов изменился") }
                 }
-                reviewPhase != null -> { val now = System.currentTimeMillis(); eligible.filter { prefs.getLong("due:${it.word}", 0L) <= now } }
+                reviewPhase != null -> {
+                    val now = System.currentTimeMillis()
+                    eligible.filter { reviewIsDue(prefs.getLong("due:${it.word}", 0L), now) }
+                }
+                newWordsOnly -> eligible.filter { prefs.getInt("successes:${it.word}", 0) <= 0 }
                 else -> eligible
             }
             if (words.isEmpty()) {
+                if (newWordsOnly) {
+                    showMessage("В этом списке нет новых слов. Выученные слова доступны в повторении по расписанию.")
+                    return
+                }
                 val nearest = eligible.minOf { prefs.getLong("due:${it.word}", 0L) }
                 val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(nearest))
                 showMessage("Пока нет слов, которым пора на повторение. Следующее повторение: $date."); return
@@ -129,7 +142,9 @@ class StudyActivity : Activity() {
             out.putString("source", sourceFingerprint); out.putLong("seed", session.seed); out.putInt("phase", session.phase); out.putInt("index", session.index)
             out.putIntArray("matchedWords", session.matchedWords.toIntArray()); out.putIntArray("matchedTranslations", session.matchedTranslations.toIntArray())
             out.putIntArray("stageOrder", session.savedStageOrder())
-            if (reviewPhase != null) out.putStringArrayList("reviewWords", ArrayList(session.words.map { it.word }))
+            if (reviewPhase != null || intent.getBooleanExtra("newWordsOnly", false)) {
+                out.putStringArrayList("sessionWords", ArrayList(session.words.map { it.word }))
+            }
             out.putStringArrayList("failedWords", ArrayList(failedWords))
             out.putStringArrayList("recallWords", ArrayList(recallAnswers.keys)); out.putBooleanArray("recallAnswers", recallAnswers.values.toBooleanArray())
             out.putInt("selected", selectedWord ?: -1); out.putInt("choice", selectedChoice ?: -1); out.putBoolean("revealed", revealed); out.putBoolean("accepted", accepted)
@@ -164,13 +179,14 @@ class StudyActivity : Activity() {
     }
 
     private fun title(value: String, size: Float = 28f) = label(value, size).apply {
-        typeface = Typeface.create("serif", Typeface.NORMAL)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
 
     private fun action(value: String, primary: Boolean = false, run: () -> Unit) =
-        label(value, 15f, if (primary) white else teal, bold = true).apply {
+        label(value, 15f, if (primary) palette.primaryInk else teal, bold = true).apply {
             gravity = Gravity.CENTER
-            background = shape(if (primary) teal else tealSurface)
+            background = shape(if (primary) palette.primary else tealSurface)
+            pressFeedback(if (primary) palette.primaryInk else teal)
             minHeight = dp(48)
             setPadding(dp(12), dp(8), dp(12), dp(8))
             isFocusable = true
@@ -233,6 +249,7 @@ class StudyActivity : Activity() {
         selectedWord = null
         selectedChoice = null
         render()
+        animateCardChange(1)
         scroll.scrollTo(0, 0)
     }
 
@@ -252,10 +269,17 @@ class StudyActivity : Activity() {
     private fun revealAnswer() {
         freezeTimer()
         revealed = true
-        render()
+        render(animateAnswer = true)
     }
 
-    private fun render() {
+    private fun animateCardChange(direction: Int) {
+        // Keep the close button and progress bar stationary as the word changes.
+        for (index in 2 until content.childCount) {
+            AppMotion.enter(content.getChildAt(index), horizontalDp = 18 * direction)
+        }
+    }
+
+    private fun render(animateAnswer: Boolean = false) {
         freezeTimer()
         timerLabel = null
         content.removeAllViews()
@@ -274,15 +298,15 @@ class StudyActivity : Activity() {
             0 -> introduction()
             1 -> pairs()
             2 -> guess()
-            3 -> recall()
-            4 -> typing()
+            3 -> recall(animateAnswer)
+            4 -> typing(animateAnswer)
         }
         if (resumed && session.phase == 3 && !revealed) startTimer()
     }
 
     private fun addHeader() {
         val header = row()
-        val close = action("×") { finish() }.apply {
+        val close = action("×", primary = palette.isLime) { finish() }.apply {
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22f)
             setPadding(0, 0, 0, 0)
             contentDescription = "Закрыть занятие"
@@ -330,20 +354,9 @@ class StudyActivity : Activity() {
         card.addView(View(this).apply { setBackgroundColor(border) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
         card.place(wordBlock("Перевод", session.current.translation, 30f), weight = 1f)
-        val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent) = true
-            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
-                val start = e1 ?: return false
-                val dx = e2.x - start.x
-                val dy = e2.y - start.y
-                if (kotlin.math.abs(dx) < dp(60) || kotlin.math.abs(dx) <= kotlin.math.abs(dy)) return false
-                if (dx < 0) next() else previousIntroduction()
-                return true
-            }
-        })
         card.contentDescription = "${session.current.word}, ${session.current.translation}. Смахните влево для следующего слова, вправо для предыдущего."
         card.isFocusable = true
-        card.setOnTouchListener { _, event -> detector.onTouchEvent(event); true }
+        attachCardSwipe(card)
         card.accessibilityDelegate = object : View.AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
@@ -360,9 +373,63 @@ class StudyActivity : Activity() {
         content.place(label("Смахните влево для следующего слова", 14f, muted).apply { gravity = Gravity.CENTER }, gap = 12)
     }
 
+    @Suppress("ClickableViewAccessibility")
+    private fun attachCardSwipe(card: View) {
+        var startX = 0f
+        var startY = 0f
+        var tracking = false
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        fun settle() {
+            tracking = false
+            card.parent?.requestDisallowInterceptTouchEvent(false)
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                card.animate().translationX(0f).setDuration(170).setInterpolator(AppMotion.settle).start()
+            } else card.translationX = 0f
+        }
+        card.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = event.rawX
+                    startY = event.rawY
+                    tracking = true
+                    card.animate().cancel()
+                    card.alpha = 1f
+                    card.translationX = 0f
+                }
+                MotionEvent.ACTION_MOVE -> if (tracking) {
+                    val dx = event.rawX - startX
+                    val dy = event.rawY - startY
+                    if (abs(dy) > slop && abs(dy) > abs(dx)) settle()
+                    else if (abs(dx) > slop) {
+                        card.parent?.requestDisallowInterceptTouchEvent(true)
+                        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                            val resistance = if (dx > 0 && session.index == 0) .12f else .4f
+                            card.translationX = (dx * resistance).coerceIn(-dp(64).toFloat(), dp(64).toFloat())
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP -> if (tracking) {
+                    val dx = event.rawX - startX
+                    val threshold = (card.width * .18f).coerceIn(dp(40).toFloat(), dp(72).toFloat())
+                    card.parent?.requestDisallowInterceptTouchEvent(false)
+                    tracking = false
+                    when {
+                        abs(dx) <= abs(event.rawY - startY) -> settle()
+                        dx < -threshold -> next()
+                        dx > threshold && session.index > 0 -> previousIntroduction()
+                        else -> settle()
+                    }
+                }
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> settle()
+            }
+            true
+        }
+    }
+
     private fun previousIntroduction(): Boolean {
         if (!session.previousIntroduction()) return false
         render()
+        animateCardChange(-1)
         scroll.scrollTo(0, 0)
         return true
     }
@@ -379,13 +446,18 @@ class StudyActivity : Activity() {
         onClick: () -> Unit
     ) =
         column().apply {
-            val markColor = if (mark == AnswerMark.INCORRECT) red else teal
+            val markColor = when (mark) {
+                AnswerMark.INCORRECT -> red
+                AnswerMark.CORRECT -> palette.correctInk
+                else -> teal
+            }
             val fill = when (mark) {
-                AnswerMark.INCORRECT -> redSurface
-                AnswerMark.CORRECT, AnswerMark.SELECTED, AnswerMark.NEEDS_WORD -> tealSurface
-                null -> white
+                AnswerMark.INCORRECT -> if (showCaption) white else redSurface
+                AnswerMark.CORRECT -> palette.correctSurface
+                else -> white
             }
             background = if (mark == null) shape(fill, border) else shape(fill, markColor, strokeWidth = 3)
+            pressFeedback(markColor)
             minimumHeight = dp(60)
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(6), dp(8), dp(6))
@@ -504,13 +576,14 @@ class StudyActivity : Activity() {
         }
     }
 
-    private fun recall() {
+    private fun recall(animateAnswer: Boolean) {
         val card = panel()
         card.place(wordBlock("Слово", session.current.word, 36f))
         if (revealed) {
             val answer = panel(tealSurface, null)
             answer.place(wordBlock("Перевод", session.current.translation, 30f))
             card.place(answer, gap = 8)
+            if (animateAnswer) AppMotion.enter(answer, verticalDp = 8)
             val controls = row().apply { gravity = Gravity.TOP }
             controls.addView(action("Не помню") { recordRecall(false) },
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -545,12 +618,13 @@ class StudyActivity : Activity() {
         if (saveReview(session.current.word, remembered)) next(repeatCurrent = !remembered)
     }
 
-    private fun typing() {
+    private fun typing(animateAnswer: Boolean) {
         val prompt = panel(tealSurface, null)
         prompt.place(wordBlock("Перевод", session.current.translation))
         content.place(prompt, gap = 12)
 
         val answer = panel()
+        if (animateAnswer) AppMotion.enter(answer, verticalDp = 8)
         val word = session.current.word
         if (revealed) {
             answer.place(wordBlock("Подсказка", word, 30f))
@@ -641,9 +715,8 @@ class StudyActivity : Activity() {
         buttons.addView(action("Помощь") {
             hideKeyboard()
             if (reviewPhase != null) failedWords.add(session.current.word)
-            revealed = true
             typingIncorrect = false
-            render()
+            revealAnswer()
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         buttons.addView(check, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
         answer.place(buttons, gap = 12)

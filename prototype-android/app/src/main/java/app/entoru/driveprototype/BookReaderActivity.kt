@@ -24,6 +24,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -40,7 +41,7 @@ class BookReaderActivity : Activity() {
     private lateinit var header: View
     private lateinit var screen: FrameLayout
     private lateinit var root: FrameLayout
-    private lateinit var backButton: TextView
+    private lateinit var backButton: ImageButton
     private lateinit var titleLabel: TextView
     private lateinit var authorLabel: TextView
     private lateinit var settingsButton: TextView
@@ -86,7 +87,7 @@ class BookReaderActivity : Activity() {
         screen = FrameLayout(this).apply { setBackgroundColor(canvas) }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(5), dp(10), dp(5)); setBackgroundColor(canvas) }
         header = top
-        backButton = label("‹", 28f, ink, true).apply { gravity = Gravity.CENTER; contentDescription = "Назад к книгам"; isClickable = true; isFocusable = true; setOnClickListener { finish() } }
+        backButton = iconButton(R.drawable.ic_ui_back, "Назад к книгам", ink, null) { finish() }
         top.addView(backButton, LinearLayout.LayoutParams(dp(44), dp(48)))
         val titles = vertical().apply { setPadding(dp(12), 0, 0, 0) }
         titleLabel = label(item.title, 18f, ink, true).apply { maxLines = 2 }
@@ -163,7 +164,7 @@ class BookReaderActivity : Activity() {
         val colors = ReaderPalette.from(this, options.theme)
         root.setBackgroundColor(colors.background); screen.setBackgroundColor(colors.background); header.setBackgroundColor(colors.background)
         progress.setBackgroundColor(colors.background); progress.setTextColor(colors.muted)
-        body.setTextColor(colors.ink); backButton.setTextColor(colors.ink); titleLabel.setTextColor(colors.ink)
+        body.setTextColor(colors.ink); backButton.setColorFilter(colors.ink); titleLabel.setTextColor(colors.ink)
         authorLabel.setTextColor(colors.muted); settingsButton.setTextColor(colors.ink)
         @Suppress("DEPRECATION")
         run {

@@ -2,7 +2,6 @@ package app.entoru.driveprototype
 
 import android.app.Activity
 import android.app.Dialog
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -25,10 +24,11 @@ import java.util.UUID
 class BookWordSheet(private val activity: Activity, private val word: String) {
     private val data by lazy { activity.getSharedPreferences("entoru_prototype", Activity.MODE_PRIVATE) }
     private val reading by lazy { activity.getSharedPreferences("entoru_reading", Activity.MODE_PRIVATE) }
-    private val ink = Color.rgb(31, 43, 40)
-    private val muted = Color.rgb(105, 116, 110)
-    private val teal = Color.rgb(79, 115, 115)
-    private val border = Color.rgb(220, 226, 220)
+    private val palette = AppPalettes.current(activity)
+    private val ink = palette.title
+    private val muted = palette.detail
+    private val teal = palette.accent
+    private val border = palette.border
     private val ui = Handler(Looper.getMainLooper())
     private var selectedId: String? = null
     private var suggestions = emptyList<DictionarySuggestion>()
@@ -44,7 +44,7 @@ class BookWordSheet(private val activity: Activity, private val word: String) {
             Toast.makeText(activity, "Не удалось прочитать слова. Сначала синхронизируйте данные.", Toast.LENGTH_LONG).show(); return
         }
         selectedId = reading.getString("lastBookCategory", null)?.takeIf { id -> categories.any { it.id == id } }
-        val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(20)); background = rounded(Color.WHITE, 24) }
+        val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(20)); background = rounded(palette.surface, 24) }
         val sheet = ReaderBottomSheet(activity, column)
         val dialog = sheet.dialog
         column.addView(text("━━", 18f, border).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, dp(22)))
@@ -57,13 +57,13 @@ class BookWordSheet(private val activity: Activity, private val word: String) {
         val translation = EditText(activity).apply {
             this.hint = "Введите перевод"; textSize = 17f; setTextColor(ink); setHintTextColor(muted); isSingleLine = true
             filters = arrayOf(android.text.InputFilter.LengthFilter(200))
-            setPadding(dp(12), dp(8), dp(12), dp(8)); background = rounded(Color.rgb(246, 248, 246), 12, border)
+            setPadding(dp(12), dp(8), dp(12), dp(8)); background = rounded(palette.softAccent, 12, border)
             if (existingTranslation != null) { setText(existingTranslation); isEnabled = false }
         }
         column.addView(translation, LinearLayout.LayoutParams(-1, dp(52)))
         val listButton = text("", 16f, ink, true).apply {
             minHeight = dp(52); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, dp(12), 0)
-            background = rounded(Color.WHITE, 12, border); isClickable = true; isFocusable = true
+            background = rounded(palette.surface, 12, border); isClickable = true; isFocusable = true
         }
         fun updateList() { listButton.text = "Список: ${categories.find { it.id == selectedId }?.name ?: "Все слова"}   ▾" }
         updateList()
@@ -71,8 +71,8 @@ class BookWordSheet(private val activity: Activity, private val word: String) {
             showCategoryPicker(categories) { id -> selectedId = id; updateList() }
         }
         column.addView(listButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
-        val add = text("+  Добавить в список", 16f, Color.WHITE, true).apply {
-            gravity = Gravity.CENTER; minHeight = dp(52); background = rounded(teal, 14); isClickable = true; isFocusable = true
+        val add = text("+  Добавить в список", 16f, palette.primaryInk, true).apply {
+            gravity = Gravity.CENTER; minHeight = dp(52); background = rounded(palette.primary, 14); isClickable = true; isFocusable = true
         }
         column.addView(add, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(14) })
         var settingSuggestion = false
@@ -124,9 +124,9 @@ class BookWordSheet(private val activity: Activity, private val word: String) {
     private fun showCategoryPicker(categories: List<CategoryList>, onChoose: (String?) -> Unit) {
         val picker = Dialog(activity)
         val form = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(18)); background = rounded(Color.WHITE, 22)
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(18)); background = rounded(palette.surface, 22)
         }
-        form.addView(text("Добавить в список", 25f, ink).apply { typeface = Typeface.create("serif", Typeface.NORMAL) })
+        form.addView(text("Добавить в список", 25f, ink).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
         form.addView(text("Выберите список для слова «$word»", 14f, muted).apply { setPadding(0, dp(5), 0, dp(12)) })
         val options = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         val choices = listOf<Pair<String?, String>>(null to "Все слова") + categories.map { it.id to it.name }
@@ -135,7 +135,7 @@ class BookWordSheet(private val activity: Activity, private val word: String) {
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(52); setPadding(dp(14), dp(6), dp(12), dp(6))
-                background = rounded(if (chosen) Color.rgb(235, 243, 239) else Color.WHITE, 12, if (chosen) teal else border)
+                background = rounded(if (chosen) palette.selectedSurface else palette.surface, 12, if (chosen) teal else border)
                 isClickable = true; isFocusable = true; contentDescription = if (chosen) "$name, выбран" else name
                 setOnClickListener { onChoose(id); picker.dismiss() }
             }
@@ -147,11 +147,12 @@ class BookWordSheet(private val activity: Activity, private val word: String) {
         val maxHeight = minOf(dp(320), (activity.resources.displayMetrics.heightPixels * .40f).toInt())
         form.addView(list, LinearLayout.LayoutParams(-1, minOf(maxHeight, choices.size * dp(59))))
         form.addView(text("Отмена", 15f, ink, true).apply {
-            gravity = Gravity.CENTER; minHeight = dp(48); background = rounded(Color.rgb(246, 248, 246), 12)
+            gravity = Gravity.CENTER; minHeight = dp(48); background = rounded(palette.softAccent, 12)
             isClickable = true; isFocusable = true; setOnClickListener { picker.dismiss() }
         }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(12) })
         picker.setContentView(form)
         picker.window?.apply {
+            AppMotion.dialog(this)
             setBackgroundDrawableResource(android.R.color.transparent)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); setDimAmount(.45f)
             setGravity(Gravity.CENTER)

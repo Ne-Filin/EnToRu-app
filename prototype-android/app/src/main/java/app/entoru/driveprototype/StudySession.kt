@@ -20,6 +20,7 @@ class StudySession(
     val matchedWords = mutableSetOf<Int>()
     val matchedTranslations = mutableSetOf<Int>()
     private val stageOrder = words.indices.toMutableList()
+    private val skipPairs = exercisePhase == null && words.size < BATCH_SIZE
 
     init {
         require(words.isNotEmpty() && words.map { it.word }.distinct().size == words.size)
@@ -71,7 +72,16 @@ class StudySession(
         index++
         if (index == stageSize) finishPhase()
     }
-    private fun finishPhase() { phase = if (exercisePhase == null) phase + 1 else FINISHED; index = 0; stageOrder.clear(); stageOrder.addAll(words.indices) }
+    private fun finishPhase() {
+        phase = when {
+            exercisePhase != null -> FINISHED
+            phase == 0 && skipPairs -> 2
+            else -> phase + 1
+        }
+        index = 0
+        stageOrder.clear()
+        stageOrder.addAll(words.indices)
+    }
     fun previousIntroduction(): Boolean {
         if (phase != 0 || index == 0) return false
         index--
@@ -93,7 +103,12 @@ class StudySession(
             val a = wordsDone.map { words[it].translation.trim().lowercase(Locale.ROOT) }.sorted()
             val b = translationsDone.map { words[it].translation.trim().lowercase(Locale.ROOT) }.sorted()
             require(a == b)
-            matchedWords.addAll(wordsDone.toList()); matchedTranslations.addAll(translationsDone.toList())
+            // Older versions can restore a short study session paused in matching.
+            if (skipPairs) finishPhase()
+            else {
+                matchedWords.addAll(wordsDone.toList())
+                matchedTranslations.addAll(translationsDone.toList())
+            }
         } else require(wordsDone.isEmpty() && translationsDone.isEmpty())
     }
 }

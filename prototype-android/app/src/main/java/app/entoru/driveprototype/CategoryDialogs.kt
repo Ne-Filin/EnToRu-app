@@ -32,12 +32,13 @@ class CategoryDialogs(
     private val onTransfer: (CategoryList) -> Unit,
     private val onDelete: (Boolean) -> Unit
 ) {
-    private val ink = Color.rgb(20, 29, 46)
-    private val muted = Color.rgb(105, 116, 134)
-    private val teal = Color.rgb(79, 115, 115)
+    private val palette = AppPalettes.current(activity)
+    private val ink = palette.title
+    private val muted = palette.detail
+    private val teal = palette.accent
     private val red = Color.rgb(188, 74, 64)
-    private val pale = Color.rgb(242, 243, 245)
-    private val border = Color.rgb(223, 226, 232)
+    private val pale = palette.softAccent
+    private val border = palette.border
 
     fun showMenu() {
         val form = form("Управление списком", category.name)
@@ -56,12 +57,12 @@ class CategoryDialogs(
         val input = EditText(activity).apply {
             hint = "Например, Мебель"; textSize = 16f; setTextColor(ink); setHintTextColor(muted)
             isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(60))
-            background = shape(Color.WHITE, border); setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = shape(palette.surface, border); setPadding(dp(12), dp(8), dp(12), dp(8))
             setText(category.name); setSelection(text.length)
         }
         form.addView(input, lp(dp(52), top = 6))
         val dialog = makeDialog(form)
-        buttons(form, dialog, "Сохранить", teal) {
+        buttons(form, dialog, "Сохранить", palette.primary) {
             val value = input.text.toString().trim()
             if (value.isEmpty()) input.error = "Введите название" else { dialog.dismiss(); onRename(value) }
         }
@@ -74,7 +75,7 @@ class CategoryDialogs(
         val input = EditText(activity).apply {
             hint = "Поиск слова или перевода"; setHintTextColor(muted); setTextColor(ink); textSize = 15f
             isSingleLine = true; imeOptions = EditorInfo.IME_ACTION_SEARCH
-            background = shape(Color.WHITE, border); setPadding(dp(12), 0, dp(12), 0)
+            background = shape(palette.surface, border); setPadding(dp(12), 0, dp(12), 0)
             contentDescription = "Поиск по всем словам"
         }
         form.addView(input, lp(dp(50), top = 14))
@@ -134,7 +135,7 @@ class CategoryDialogs(
         }
         filter()
         val dialog = makeDialog(form)
-        buttons(form, dialog, "Сохранить", teal) {
+        buttons(form, dialog, "Сохранить", palette.primary) {
             val local = words.map { it.getString("word") }.toSet()
             val unseen = category.words.filter { it !in local }
             val chosen = words.map { it.getString("word") }.filter { it in selected }
@@ -157,7 +158,7 @@ class CategoryDialogs(
         val form = form("Дублировать слова?", null)
         form.addView(text("Слова из «${category.name}» будут добавлены в «${target.name}». Они также останутся в исходном списке и в «Все слова».", 15f))
         val dialog = makeDialog(form)
-        buttons(form, dialog, "Дублировать", teal) { dialog.dismiss(); onTransfer(target) }
+        buttons(form, dialog, "Дублировать", palette.primary) { dialog.dismiss(); onTransfer(target) }
         dialog.show()
     }
 
@@ -180,8 +181,8 @@ class CategoryDialogs(
     }
 
     private fun form(title: String, subtitle: String?): LinearLayout = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)); background = shape(Color.WHITE, radius = 18)
-        addView(text(title, 25f).apply { typeface = Typeface.create("serif", Typeface.NORMAL) })
+        orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)); background = shape(palette.surface, radius = 18)
+        addView(text(title, 25f).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
         if (subtitle != null) addView(text(subtitle, 14f, muted).apply { setPadding(0, dp(4), 0, dp(8)) })
         else addView(View(activity), lp(dp(12)))
     }
@@ -191,7 +192,7 @@ class CategoryDialogs(
         return dialog
     }
     private fun option(form: LinearLayout, title: String, subtitle: String?, color: Int = ink, onClick: () -> Unit) {
-        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; background = shape(Color.WHITE, border); setPadding(dp(14), dp(12), dp(14), dp(12)); isClickable = true; isFocusable = true; setOnClickListener { onClick() } }
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; background = shape(palette.surface, border); setPadding(dp(14), dp(12), dp(14), dp(12)); isClickable = true; isFocusable = true; setOnClickListener { onClick() } }
         box.addView(text(title, 15f, color, true))
         if (subtitle != null) box.addView(text(subtitle, 13f, muted).apply { setPadding(0, dp(5), 0, 0) })
         form.addView(box, lp(LinearLayout.LayoutParams.WRAP_CONTENT, top = 8))
@@ -201,8 +202,8 @@ class CategoryDialogs(
     }
     private fun buttons(form: LinearLayout, dialog: AlertDialog, title: String, color: Int, onConfirm: () -> Unit) {
         val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(button("Отмена", Color.WHITE, ink, border) { dialog.dismiss() }, LinearLayout.LayoutParams(0, dp(50), 1f))
-        row.addView(button(title, color, Color.WHITE, onClick = onConfirm), LinearLayout.LayoutParams(0, dp(50), 1f).apply { leftMargin = dp(10) })
+        row.addView(button("Отмена", palette.surface, ink, border) { dialog.dismiss() }, LinearLayout.LayoutParams(0, dp(50), 1f))
+        row.addView(button(title, color, if (color == red) Color.WHITE else palette.primaryInk, onClick = onConfirm), LinearLayout.LayoutParams(0, dp(50), 1f).apply { leftMargin = dp(10) })
         form.addView(row, lp(dp(50), top = 20))
     }
     private fun button(title: String, fill: Int, color: Int, outline: Int? = null, onClick: () -> Unit) = text(title, 15f, color, true).apply {
