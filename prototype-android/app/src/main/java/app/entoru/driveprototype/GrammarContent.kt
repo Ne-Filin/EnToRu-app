@@ -10,11 +10,15 @@ data class GrammarTheorySection(
     val examples: List<GrammarExample>
 )
 
+data class LessonWord(val english: String, val russian: String)
+data class LessonWordSet(val id: String, val title: String, val words: List<LessonWord>)
+
 data class GrammarTheory(
     val id: String,
     val title: String,
     val introduction: String,
-    val sections: List<GrammarTheorySection> = emptyList()
+    val sections: List<GrammarTheorySection> = emptyList(),
+    val vocabulary: LessonWordSet? = null
 )
 
 data class GrammarTask(
@@ -59,8 +63,10 @@ data class GrammarBlock(
     val title: String,
     val subtitle: String,
     val lessons: List<GrammarLesson>,
-    val review: GrammarLesson
+    val review: GrammarLesson? = null
 )
+
+enum class GrammarLevel(val title: String) { BEGINNER("Beginner"), ELEMENTARY("Elementary") }
 
 object GrammarCourse {
     const val id = "beginner-introductions"
@@ -309,8 +315,25 @@ object GrammarCourse {
         listOf(GrammarBlock(id, title, "am / is / are", lessons, review)) + AdditionalGrammarContent.blocks
     }
     val practices: List<GrammarLesson> by lazy { AdditionalGrammarContent.practices }
-    val all: List<GrammarLesson> by lazy { blocks.flatMap { it.lessons + it.review } + practices }
+    fun blocksFor(level: GrammarLevel) = when (level) {
+        GrammarLevel.BEGINNER -> blocks
+        GrammarLevel.ELEMENTARY -> ElementaryContent.blocks
+    }
+
+    fun practiceAfter(level: GrammarLevel, blockIndex: Int): GrammarLesson? = when (level) {
+        GrammarLevel.BEGINNER -> practices.getOrNull(blockIndex / 2).takeIf { blockIndex % 2 == 1 }
+        GrammarLevel.ELEMENTARY -> ElementaryContent.practices.getOrNull(blockIndex / 2).takeIf { blockIndex % 2 == 0 }
+    }
+
+    val all: List<GrammarLesson> by lazy {
+        GrammarLevel.entries.flatMap { level ->
+            blocksFor(level).flatMapIndexed { index, block ->
+                block.lessons + listOfNotNull(block.review, practiceAfter(level, index))
+            }
+        }
+    }
     fun find(id: String?) = all.find { it.id == id }
-    fun blockFor(lesson: GrammarLesson) = blocks.find { lesson in it.lessons || lesson == it.review }
-    fun isReview(lesson: GrammarLesson) = blocks.any { it.review == lesson }
+    fun levelOf(lesson: GrammarLesson) = if (lesson.id.startsWith("elementary-")) GrammarLevel.ELEMENTARY else GrammarLevel.BEGINNER
+    fun blockFor(lesson: GrammarLesson) = blocksFor(levelOf(lesson)).find { lesson in it.lessons || lesson == it.review }
+    fun isReview(lesson: GrammarLesson) = blockFor(lesson)?.review == lesson
 }

@@ -7,6 +7,16 @@ import java.util.UUID
 
 /** Saves list edits and optional global word deletions as one local transaction. */
 object LocalCategoryStore {
+    internal fun syncHead(prefs: SharedPreferences): String? =
+        prefs.getString("pendingCategories", null)?.let { JSONObject(it).optString("head") }
+            ?: prefs.getString("categoriesHead", null)
+
+    internal fun queueLists(editor: SharedPreferences.Editor, head: String, encoded: JSONArray) {
+        editor.putString("pendingCategories", JSONObject().put("head", head).put("lists", encoded).toString())
+            .putString("categoriesLists", encoded.toString())
+            .putString("pendingCategoryMembers", "{}")
+    }
+
     fun save(prefs: SharedPreferences, expected: List<CategoryList>, requested: List<CategoryList>, deleteWords: Set<String> = emptySet()) {
         val current = CategoryCodec.decode(JSONArray(prefs.getString("categoriesLists", "[]") ?: "[]"))
         if (current != expected) throw IllegalStateException("Списки изменились. Откройте действие ещё раз.")
@@ -32,11 +42,9 @@ object LocalCategoryStore {
         }
         val editor = prefs.edit()
         if (categoriesChanged) {
-            val previous = prefs.getString("pendingCategories", null)?.let { JSONObject(it) }
-            val head = previous?.optString("head") ?: prefs.getString("categoriesHead", null)
+            val head = syncHead(prefs)
             if (head.isNullOrBlank()) throw IllegalStateException("Сначала один раз синхронизируйте слова и списки.")
-            editor.putString("pendingCategories", JSONObject().put("head", head).put("lists", encoded).toString())
-                .putString("categoriesLists", encoded.toString()).putString("pendingCategoryMembers", "{}")
+            queueLists(editor, head, encoded)
             val active = prefs.getString("activeCategory", null)
             if (active != null && nextLists.none { it.id == active }) editor.remove("activeCategory")
         }

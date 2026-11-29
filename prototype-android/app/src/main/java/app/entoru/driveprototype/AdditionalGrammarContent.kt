@@ -63,9 +63,9 @@ internal class LessonBuilder(
         ))
     }
 
-    fun build(): GrammarLesson {
-        require(tasks.size == 6) { "Lesson $id must have six tasks" }
-        val theory = GrammarTheory("$id-theory", title, rule, sections)
+    fun build(expectedTasks: Int = 6, vocabulary: LessonWordSet? = null): GrammarLesson {
+        require(tasks.size == expectedTasks) { "Lesson $id must have $expectedTasks tasks" }
+        val theory = GrammarTheory("$id-theory", title, rule, sections, vocabulary)
         return GrammarLesson(id, title, subtitle, mapOf(0 to theory), tasks.toList(), rule)
     }
 }

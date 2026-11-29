@@ -2,12 +2,38 @@ package app.entoru.driveprototype
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
+import android.content.SharedPreferences
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+
+internal fun Activity.openReviewExercises(
+    prefs: SharedPreferences, categoryId: String?, listName: String, configure: (AlertDialog) -> Unit
+) {
+    try {
+        val store = VocabularyStore(prefs)
+        val allowed = categoryId?.let { id ->
+            val list = store.readCategories().find { it.id == id } ?: error("Список больше не найден.")
+            list.words.toSet()
+        }
+        val words = store.readWords()
+        val now = System.currentTimeMillis()
+        val due = (0 until words.length()).map { words.getJSONObject(it).getString("word") }.toSet().count { word ->
+            (allowed == null || word in allowed) && reviewIsDue(prefs.getLong("due:$word", 0L), now)
+        }
+        ReviewExerciseDialog(this, listName, due, configure) { phase ->
+            startActivity(Intent(this, StudyActivity::class.java)
+                .putExtra("reviewPhase", phase).putExtra("reviewCategoryId", categoryId))
+        }.show()
+    } catch (error: Exception) {
+        Toast.makeText(this, error.message ?: "Не удалось открыть повторение.", Toast.LENGTH_LONG).show()
+    }
+}
 
 class ReviewExerciseDialog(
     private val activity: Activity,

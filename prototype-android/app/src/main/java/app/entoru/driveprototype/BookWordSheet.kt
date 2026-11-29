@@ -16,13 +16,12 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
-import org.json.JSONArray
 import org.json.JSONObject
-import java.util.UUID
 
 /** Translation and local dictionary insertion share the app's existing offline data format. */
 class BookWordSheet(private val activity: Activity, private val word: String) {
     private val data by lazy { activity.getSharedPreferences("entoru_prototype", Activity.MODE_PRIVATE) }
+    private val vocabulary by lazy { VocabularyStore(data) }
     private val reading by lazy { activity.getSharedPreferences("entoru_reading", Activity.MODE_PRIVATE) }
     private val palette = AppPalettes.current(activity)
     private val ink = palette.title
@@ -34,11 +33,11 @@ class BookWordSheet(private val activity: Activity, private val word: String) {
     private var suggestions = emptyList<DictionarySuggestion>()
 
     fun show() {
-        val categories = try { readCategories() } catch (_: Exception) {
+        val categories = try { vocabulary.readCategories() } catch (_: Exception) {
             Toast.makeText(activity, "Не удалось прочитать списки. Сначала синхронизируйте данные.", Toast.LENGTH_LONG).show(); return
         }
         val existingTranslation = try {
-            val words = JSONArray(data.getString("words", "[]") ?: "[]")
+            val words = vocabulary.readWords()
             (0 until words.length()).map { words.getJSONObject(it) }.find { it.optString("word") == word }?.getString("translation")
         } catch (_: Exception) {
             Toast.makeText(activity, "Не удалось прочитать слова. Сначала синхронизируйте данные.", Toast.LENGTH_LONG).show(); return
@@ -162,39 +161,14 @@ class BookWordSheet(private val activity: Activity, private val word: String) {
         picker.window?.setLayout(minOf(dp(420), activity.resources.displayMetrics.widthPixels - dp(32)), WindowManager.LayoutParams.WRAP_CONTENT)
     }
 
-    private fun readCategories() = CategoryCodec.decode(JSONArray(data.getString("categoriesLists", "[]") ?: "[]"))
-
     private fun saveWord(translation: String, categoryId: String?): String {
-        val words = JSONArray(data.getString("words", "[]") ?: "[]")
-        val existing = (0 until words.length()).map { words.getJSONObject(it) }.find { it.optString("word") == word }
-        if (existing == null && translation.isBlank()) throw IllegalArgumentException("Введите перевод слова.")
-        val categories = readCategories()
-        val category = categoryId?.let { id -> categories.find { it.id == id } ?: throw IllegalStateException("Список больше не существует. Откройте перевод снова.") }
-        if (existing != null && (category == null || word in category.words)) return "Слово уже есть в этом списке."
-        val pending = JSONObject(data.getString("pendingWords", "{}") ?: "{}")
-        val changes = JSONObject(data.getString("pendingWordChanges", "{}") ?: "{}")
-        val heads = JSONObject(data.getString("heads", "{}") ?: "{}")
-        val membership = JSONObject(data.getString("pendingCategoryMembers", "{}") ?: "{}")
-        val editor = data.edit()
-        if (existing == null) {
-            words.put(JSONObject().put("word", word).put("translation", translation))
-            val deletion = changes.optJSONObject(word)
-            val known = heads.optJSONObject(word)
-            val parent = deletion?.optString("parent") ?: known?.optString("head")
-            if (!parent.isNullOrBlank() && (deletion != null || known?.isNull("translation") == true))
-                changes.put(word, JSONObject().put("opId", UUID.randomUUID().toString()).put("parent", parent).put("translation", translation).put("changedAt", System.currentTimeMillis()))
-            else pending.put(word, translation)
-            editor.putString("words", words.toString()).putString("pendingWords", pending.toString()).putString("pendingWordChanges", changes.toString())
+        val result = vocabulary.add(word, translation, categoryId, allowExisting = true)
+        return when (result.outcome) {
+            VocabularyStore.AddOutcome.NEW_WORD ->
+                "Слово добавлено. Для передачи на другие устройства нажмите синхронизацию."
+            VocabularyStore.AddOutcome.ADDED_TO_LIST -> "Слово добавлено в список с прежним переводом."
+            VocabularyStore.AddOutcome.ALREADY_IN_LIST -> "Слово уже есть в этом списке."
         }
-        if (category != null) {
-            val entries = membership.optJSONArray(category.id) ?: JSONArray()
-            if ((0 until entries.length()).none { entries.optString(it) == word }) entries.put(word)
-            membership.put(category.id, entries)
-            val updated = categories.map { if (it.id == category.id) it.copy(words = (it.words + word).distinct()) else it }
-            editor.putString("categoriesLists", CategoryCodec.encode(updated).toString()).putString("pendingCategoryMembers", membership.toString())
-        }
-        if (!editor.commit()) throw IllegalStateException("Не удалось сохранить слово на телефоне.")
-        return if (existing != null) "Слово добавлено в список с прежним переводом." else "Слово добавлено. Для передачи на другие устройства нажмите синхронизацию."
     }
 
     private fun dp(value: Int) = (activity.resources.displayMetrics.density * value + .5f).toInt()

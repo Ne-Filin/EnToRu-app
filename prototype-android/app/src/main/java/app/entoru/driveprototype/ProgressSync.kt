@@ -29,6 +29,13 @@ data class ProgressSnapshot(val present: Boolean, val value: ProgressValue, val 
 data class ProgressResult(val word: String, val head: String, val value: ProgressValue, val expectedLocal: ProgressSnapshot)
 private data class ProgressGraph(val state: RevisionResolver.State, val ids: Set<String>)
 
+internal fun SharedPreferences.progressSnapshot(word: String) = ProgressSnapshot(
+    contains("due:$word") || contains("successes:$word"),
+    ProgressValue(getLong("due:$word", 0L), getInt("successes:$word", 0)),
+    getString("progressHead:$word", null),
+    getBoolean("progressDirty:$word", false)
+)
+
 class ProgressSync(private val drive: ProgressDrive, private val prefs: SharedPreferences) {
     private val prefix = "entoru-progress-v1-"
     private val namePattern = Regex("^entoru-progress-v1-([a-z]{1,100})-([0-9a-f-]{36})\\.json$")
@@ -61,7 +68,6 @@ class ProgressSync(private val drive: ProgressDrive, private val prefs: SharedPr
     private fun local(word: String) = ProgressValue(prefs.getLong("due:$word", 0L), prefs.getInt("successes:$word", 0))
     private fun hasLocal(word: String) = prefs.contains("due:$word") || prefs.contains("successes:$word")
     private fun localDirty(word: String) = prefs.getBoolean("progressDirty:$word", false) || (prefs.getString("progressHead:$word", null) == null && hasLocal(word))
-    private fun snapshot(word: String) = ProgressSnapshot(hasLocal(word), local(word), prefs.getString("progressHead:$word", null), prefs.getBoolean("progressDirty:$word", false))
     private fun showValue(value: ProgressValue) = if (value.due == 0L) "без повторений" else "дата: ${java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(value.due))}, серия: ${value.successes}"
 
     private fun conflict(word: String, graph: ProgressGraph): ProgressConflict {
@@ -84,7 +90,7 @@ class ProgressSync(private val drive: ProgressDrive, private val prefs: SharedPr
     }
 
     fun sync(words: Set<String>, resolution: ProgressResolution?): List<ProgressResult> {
-        val expectedLocal = words.associateWith { snapshot(it) }
+        val expectedLocal = words.associateWith { prefs.progressSnapshot(it) }
         var all = graphs()
         if (resolution != null) {
             if (!words.contains(resolution.word)) throw IllegalStateException("Слово больше не найдено; обновите словарь.")

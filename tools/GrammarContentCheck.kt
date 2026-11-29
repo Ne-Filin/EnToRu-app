@@ -35,9 +35,27 @@ fun main() {
     val course = GrammarCourse
     check(course.blocks.size == 12 && course.practices.size == 6)
     check(course.blocks.all { it.lessons.size == 3 })
+    val elementary = course.blocksFor(GrammarLevel.ELEMENTARY)
+    check(elementary.size == 12 && elementary.all { it.lessons.size == 3 })
+    for ((index, block) in elementary.withIndex()) {
+        val number = index + 1
+        check(block.lessons.map { it.id } == listOf("a", "b", "c").map { "elementary-$number$it" })
+        check(block.review?.id == if (number % 2 == 0) "elementary-review-$number" else null)
+        val episode = course.practiceAfter(GrammarLevel.ELEMENTARY, index)
+        check(episode?.id == if (number % 2 == 1) "elementary-episode-${index / 2 + 1}" else null)
+    }
+    val elementaryLessons = course.all.filter { course.levelOf(it) == GrammarLevel.ELEMENTARY }
+    check(elementaryLessons.size == 48 && elementaryLessons.sumOf { it.tasks.size } == 301)
+    val sets = elementaryLessons.flatMap { it.theoryBefore.values.mapNotNull { theory -> theory.vocabulary } }
+    check(sets.size == 42 && sets.map { it.id }.distinct().size == sets.size)
+    check(sets.all { set -> set.words.isNotEmpty() && set.words.all { it.english.isNotBlank() && it.russian.isNotBlank() } })
+    val weekdays = course.find("elementary-1a")!!.theoryBefore.getValue(0).vocabulary!!
+    check(weekdays.words.map { it.english } == listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"))
+    check(weekdays.words.map { it.russian } == listOf("понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"))
+    val longer = mapOf("elementary-1c" to 9, "elementary-6b" to 10, "elementary-6c" to 8, "elementary-9c" to 10)
     check(course.all.map { it.id }.distinct().size == course.all.size)
     for (lesson in course.all) {
-        check(lesson.tasks.size == 6) { lesson.id }
+        check(lesson.tasks.size == (longer[lesson.id] ?: 6)) { lesson.id }
         check(lesson.tasks.map { it.id }.distinct().size == lesson.tasks.size)
         check(lesson.theoryBefore[0]?.introduction?.isNotBlank() == true)
         for (task in lesson.tasks) {
@@ -98,5 +116,5 @@ fun main() {
     val sandwich = course.find("practice-shopping")!!.tasks[3]
     check(sandwich.answerText(sandwich.correctAnswer) == "I'd like a sandwich, please.")
     check(sandwich.options.none { it.label.contains(',') })
-    println("Verified ${course.blocks.size} blocks, ${course.practices.size} practices, ${course.all.size} lessons, answers, retries and restored attempts.")
+    println("Verified ${course.all.size} lessons across Beginner and Elementary, including ${elementaryLessons.size} Elementary lessons with 301 tasks, retries and restored attempts.")
 }

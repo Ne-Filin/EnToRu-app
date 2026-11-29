@@ -27,6 +27,8 @@ class GrammarLessonActivity : Activity() {
     private var bodyScroll: ScrollView? = null
     private var activePrompt: Int? = null
     private var rejectedOption: String? = null
+    private var theoryDialog: Dialog? = null
+    private val theoryLists by lazy { TheoryListFlow(this) }
 
     private val palette by lazy { AppPalettes.current(this) }
     private val canvas get() = palette.canvas
@@ -51,7 +53,7 @@ class GrammarLessonActivity : Activity() {
         super.onCreate(savedInstanceState)
         val lesson = GrammarCourse.find(intent.getStringExtra("lessonId"))
         val block = lesson?.let { GrammarCourse.blockFor(it) }
-        if (lesson == null || (block != null && lesson == block.review && !progress.canReview(block))) {
+        if (lesson == null || (block != null && lesson == block.review && GrammarCourse.levelOf(lesson) == GrammarLevel.BEGINNER && !progress.canReview(block))) {
             finish()
             return
         }
@@ -81,11 +83,36 @@ class GrammarLessonActivity : Activity() {
         }
         setContentView(root)
         render()
+        savedInstanceState?.let { savedState ->
+            val scrollY = savedState.getInt("lessonScroll")
+            bodyScroll?.let { scroll -> scroll.post { scroll.scrollTo(0, scrollY) } }
+            root.post {
+                if (isFinishing || isDestroyed) return@post
+                if (savedState.getBoolean("theoryShowing")) showTheory()
+                savedState.getBundle("theoryListDraft")?.let { draft ->
+                    theoryLists.restore(draft, lesson.theoryBefore.values.mapNotNull { it.vocabulary })
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        theoryLists.onResume()
+    }
+
+    override fun onDestroy() {
+        theoryLists.dismiss()
+        theoryDialog?.dismiss()
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("matchPrompt", activePrompt ?: -1)
         outState.putString("matchError", rejectedOption)
+        outState.putInt("lessonScroll", bodyScroll?.scrollY ?: 0)
+        outState.putBoolean("theoryShowing", theoryDialog?.isShowing == true)
+        outState.putBundle("theoryListDraft", theoryLists.state())
         super.onSaveInstanceState(outState)
     }
 
@@ -172,7 +199,7 @@ class GrammarLessonActivity : Activity() {
             place(label(session.lesson.title, 17f, bold = true))
         }
         row.addView(titles, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
-        if (session.theory == null && !GrammarCourse.isReview(session.lesson)) {
+        if (session.theory == null && (!GrammarCourse.isReview(session.lesson) || GrammarCourse.levelOf(session.lesson) == GrammarLevel.ELEMENTARY)) {
             row.addView(button("Теория") { showTheory() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
         }
         place(row)
@@ -186,6 +213,14 @@ class GrammarLessonActivity : Activity() {
     private fun LinearLayout.addTheory(theory: GrammarTheory, innerRadius: Int) {
         place(title(theory.title))
         place(label(theory.introduction, 16f).apply { setLineSpacing(dp(3).toFloat(), 1f) }, 8)
+        theory.vocabulary?.let { set ->
+            place(column().apply {
+                background = shape(tint, innerRadius)
+                setPadding(dp(12), dp(10), dp(12), dp(12))
+                place(label(set.title, 17f, teal, bold = true))
+                place(button("Создать список слов", primary = true, radius = innerRadius) { theoryLists.show(set) }, 8)
+            }, 12)
+        }
         for ((index, section) in theory.sections.withIndex()) {
             val (marker, surface) = theoryColors[index % theoryColors.size]
             val group = column().apply {
@@ -206,6 +241,8 @@ class GrammarLessonActivity : Activity() {
 
     private fun showTheory() {
         val dialog = Dialog(this)
+        theoryDialog = dialog
+        dialog.setOnDismissListener { if (theoryDialog === dialog) theoryDialog = null }
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val outerRadius = 24
         val inset = 14
@@ -238,7 +275,10 @@ class GrammarLessonActivity : Activity() {
             setDimAmount(.32f)
         }
         dialog.show()
-        dialog.window?.setLayout(minOf(dp(440), screen.width - dp(32)), minOf(dp(640), screen.height - dp(32)))
+        val display = resources.displayMetrics
+        val width = screen.width.takeIf { it > 0 } ?: display.widthPixels
+        val height = screen.height.takeIf { it > 0 } ?: display.heightPixels
+        dialog.window?.setLayout(minOf(dp(440), width - dp(32)), minOf(dp(640), height - dp(32)))
     }
 
     private fun renderTask(content: LinearLayout, task: GrammarTask) {

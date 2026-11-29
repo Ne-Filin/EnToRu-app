@@ -24,7 +24,9 @@ class WordListScreen(
     private val onAdd: () -> Unit,
     private val onEdit: (JSONObject) -> Unit,
     private val onDelete: (JSONObject) -> Unit,
-    private val onManage: (() -> Unit)? = null
+    private val onManage: (() -> Unit)? = null,
+    onStudy: (() -> Unit)? = null,
+    onReview: (() -> Unit)? = null
 ) {
     private val palette = AppPalettes.current(activity)
     private val ink = palette.title
@@ -36,6 +38,10 @@ class WordListScreen(
     private val count = label("", 13f, muted)
     private val headingTitle = label(title, 25f, ink, true).apply { maxLines = 2 }
     private val message = label("", 14f, muted)
+    private val studyActions = if (onStudy != null && onReview != null) horizontal().apply {
+        addView(button("Учить", palette.primary, palette.primaryInk, action = onStudy), LinearLayout.LayoutParams(0, dp(48), 1f))
+        addView(button("Повторить", pale, teal, action = onReview), LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) })
+    } else null
     private var items = emptyList<JSONObject>()
     private val search: EditText
     val view: View
@@ -58,6 +64,7 @@ class WordListScreen(
         heading.addView(activity.iconButton(R.drawable.ic_ui_add, "Добавить слово", palette.utilityInk, shape(palette.utility), onAdd),
             LinearLayout.LayoutParams(dp(48), dp(48)))
         screen.addView(heading)
+        studyActions?.let { screen.addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }) }
 
         val searchLine = horizontal().apply { background = shape(palette.surface, border); setPadding(dp(14), 0, dp(14), 0) }
         searchLine.addView(ImageView(activity).apply { setImageResource(R.drawable.ic_ui_search); setColorFilter(muted); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, LinearLayout.LayoutParams(dp(20), dp(20)))
@@ -88,6 +95,7 @@ class WordListScreen(
         items = words
         message.text = error ?: ""
         count.text = "${words.size} ${plural(words.size)}"
+        studyActions?.visibility = if (words.isEmpty() || error != null) View.GONE else View.VISIBLE
         renderRows()
     }
     fun updateTitle(title: String) { headingTitle.text = title }

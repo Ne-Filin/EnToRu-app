@@ -44,6 +44,7 @@ class ListsActivity : Activity() {
     private var addWordSnapshot: Pair<String?, String?>? = null
     private val selectedIds = linkedSetOf<String>()
     private var listScrollY = 0
+    private var grammarLevel = GrammarLevel.BEGINNER
     private var grammarBlockId: String? = null
     private var grammarScrollY = 0
     private var grammarCatalogScrollY = 0
@@ -72,6 +73,8 @@ class ListsActivity : Activity() {
         searchQuery = savedInstanceState?.getString("listSearch", "") ?: ""
         selectedIds.addAll(savedInstanceState?.getStringArrayList("selectedLists") ?: emptyList())
         listScrollY = savedInstanceState?.getInt("listScrollY", 0) ?: 0
+        grammarLevel = GrammarLevel.entries.find { it.name == savedInstanceState?.getString("grammarLevel") }
+            ?: GrammarLevel.BEGINNER
         grammarBlockId = savedInstanceState?.getString("grammarBlockId")
             ?: if (savedInstanceState?.getBoolean("grammarBlockOpen", false) == true) GrammarCourse.id else null
         grammarScrollY = savedInstanceState?.getInt("grammarScrollY", 0) ?: 0
@@ -127,6 +130,7 @@ class ListsActivity : Activity() {
         outState.putString("listSearch", searchQuery)
         outState.putStringArrayList("selectedLists", ArrayList(selectedIds))
         outState.putInt("listScrollY", listScrollY)
+        outState.putString("grammarLevel", grammarLevel.name)
         outState.putString("grammarBlockId", grammarBlockId)
         outState.putInt("grammarScrollY", grammarScrollY)
         outState.putInt("grammarCatalogScrollY", grammarCatalogScrollY)
@@ -357,7 +361,7 @@ class ListsActivity : Activity() {
             isFocusable = true
             setOnClickListener { selectPage(2) }
             addView(label("Уроки", 21f, teal, true))
-            addView(label("${GrammarCourse.level} · ${GrammarCourse.title}", 15f, muted).apply { setPadding(0, dp(4), 0, 0) })
+            addView(label("Beginner и Elementary", 15f, muted).apply { setPadding(0, dp(4), 0, 0) })
         }
         column.addView(entry, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
         content.addView(centeredContent(column))
@@ -366,7 +370,8 @@ class ListsActivity : Activity() {
     private fun renderLessons() {
         val progress = GrammarProgress(this)
         val column = vertical().apply { setPadding(dp(16), dp(12), dp(16), dp(24)) }
-        val activeBlock = GrammarCourse.blocks.find { it.id == grammarBlockId }
+        val blocks = GrammarCourse.blocksFor(grammarLevel)
+        val activeBlock = blocks.find { it.id == grammarBlockId }
         if (activeBlock != null) {
             val completed = activeBlock.lessons.count { progress.result(it) != null }
             val summary = "Пройдено $completed из ${activeBlock.lessons.size} занятий"
@@ -374,22 +379,39 @@ class ListsActivity : Activity() {
             heading.addView(iconButton(R.drawable.ic_ui_back, "К списку уроков", teal, rounded(white, 14, border)) { showGrammarBlock(null) },
                 LinearLayout.LayoutParams(dp(48), dp(48)))
             val titles = vertical().apply {
-                addView(label(GrammarCourse.level, 14f, teal, true))
+                addView(label(grammarLevel.title, 14f, teal, true))
                 addView(label(activeBlock.title, 28f, bold = true))
             }
             heading.addView(titles, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
             column.addView(heading)
             column.addView(label(summary, 14f, muted).apply { setPadding(0, dp(6), 0, dp(2)) })
-            (activeBlock.lessons + activeBlock.review).forEach { lesson ->
-                addGrammarLesson(column, progress, lesson, lesson == activeBlock.review && !progress.canReview(activeBlock))
+            activeBlock.lessons.forEach { lesson -> addGrammarLesson(column, progress, lesson, false) }
+            activeBlock.review?.let { review ->
+                addGrammarLesson(column, progress, review, grammarLevel == GrammarLevel.BEGINNER && !progress.canReview(activeBlock))
             }
         } else {
             column.addView(label("Уроки", 30f, bold = true))
-            GrammarCourse.blocks.forEachIndexed { index, block ->
+            val levels = horizontal()
+            for (level in GrammarLevel.entries) {
+                val active = grammarLevel == level
+                val control = listAction(level.title, null, if (active) palette.primaryInk else teal,
+                    if (active) palette.primary else white, if (active) null else border) {
+                    if (!active) {
+                        grammarLevel = level
+                        grammarCatalogScrollY = 0
+                        render()
+                    }
+                }.apply { isSelected = active }
+                levels.addView(control, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (level != GrammarLevel.BEGINNER) marginStart = dp(8)
+                })
+            }
+            column.addView(levels, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            blocks.forEachIndexed { index, block ->
                 val completed = block.lessons.count { progress.result(it) != null }
                 val card = grammarCard(white, border).apply {
                     setOnClickListener { showGrammarBlock(block.id) }
-                    addView(label("${GrammarCourse.level} · ${index + 1}", 14f, teal, true))
+                    addView(label("${grammarLevel.title} · ${index + 1}", 14f, teal, true))
                     addView(label(block.title, 25f, bold = true))
                     addView(label(block.subtitle, 14f, muted))
                     addView(label("Пройдено $completed из ${block.lessons.size} занятий", 14f, muted).apply { setPadding(0, dp(5), 0, 0) })
@@ -397,9 +419,7 @@ class ListsActivity : Activity() {
                         LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 }
                 column.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
-                if (index % 2 == 1) {
-                    GrammarCourse.practices.getOrNull(index / 2)?.let { addGrammarLesson(column, progress, it, false) }
-                }
+                GrammarCourse.practiceAfter(grammarLevel, index)?.let { addGrammarLesson(column, progress, it, false) }
             }
         }
         val scroll = ScrollView(this).apply {
@@ -803,17 +823,7 @@ class ListsActivity : Activity() {
     }
 
     private fun showReviewExercises(id: String?, name: String) {
-        try {
-            val lists = readCategories()
-            val allowed = if (id == null) null else (lists.find { it.id == id } ?: throw IllegalStateException("Список больше не найден.")).words.toSet()
-            val array = JSONArray(prefs.getString("words", "[]") ?: "[]")
-            val words = (0 until array.length()).map { array.getJSONObject(it).getString("word") }
-                .filter { allowed == null || it in allowed }.toSet()
-            val count = dueReviewCount(words)
-            ReviewExerciseDialog(this, name, count, ::configureCategoryDialog) { phase ->
-                startActivity(Intent(this, StudyActivity::class.java).putExtra("reviewPhase", phase).putExtra("reviewCategoryId", id))
-            }.show()
-        } catch (error: Exception) { android.widget.Toast.makeText(this, error.message ?: "Не удалось открыть повторение.", android.widget.Toast.LENGTH_LONG).show() }
+        openReviewExercises(prefs, id, name, ::configureCategoryDialog)
     }
 
     private fun createList(lists: List<CategoryList>) {

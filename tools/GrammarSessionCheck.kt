@@ -26,7 +26,7 @@ fun main() {
         listOf("I am cold.", "It is warm.", "He's at home.", "You aren't alone.", "Are you tired?", "No, she isn't.")
     )
     val initialBlock = GrammarCourse.blocks.first()
-    val originalLessons = initialBlock.lessons + initialBlock.review
+    val originalLessons = initialBlock.lessons + requireNotNull(initialBlock.review)
     val ids = originalLessons.flatMap { it.tasks.map { task -> task.id } }
     check(ids.distinct().size == 24)
     for ((index, lesson) in originalLessons.withIndex()) {

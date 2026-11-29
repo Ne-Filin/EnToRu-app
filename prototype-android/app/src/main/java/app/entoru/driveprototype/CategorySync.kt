@@ -10,7 +10,6 @@ data class CategoryState(val head: String?, val lists: List<CategoryList>, val c
     val conflict: Boolean get() = choices.size > 1
 }
 data class CategoryConflict(val options: List<CategoryChoice>) : Exception()
-data class CategoryAction(val expectedHead: String, val lists: List<CategoryList>, val deleteListId: String? = null, val deleteExclusive: Boolean = false)
 data class CategoryResolution(val heads: List<String>, val choice: CategoryChoice)
 data class PendingCategoryMissing(val id: String, val words: List<String>) : Exception()
 
